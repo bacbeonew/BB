@@ -8981,6 +8981,7 @@ end
         MakeBtn('MpPrev', '|<', 7, 60),
         MakeBtn('MpPlay', 'Play', 73, 90),
         MakeBtn('MpNext', '>|', 169, 60),
+        MakeBtn('MpRefresh', '', 235, 34),          -- THÊM
         MakeBtn('MpLoop', 'Loop: Off', 313, 90)
     })
 
@@ -8988,7 +8989,21 @@ end
     local Track = Holder.MpSliderButton
     local Trail = Track.MpSliderTrail
     local PrevB, PlayB, NextB, LoopB = Holder.MpPrev, Holder.MpPlay, Holder.MpNext, Holder.MpLoop
-
+        local RefreshB = Holder.MpRefresh
+    Utility:Create('ImageLabel', {
+        Name = 'MpRefreshIcon',
+        Parent = RefreshB,
+        BackgroundTransparency = 1,
+        AnchorPoint = Vector2.new(0.5, 0.5),
+        Position = UDim2.new(0.5, 0, 0.5, 0),
+        Size = UDim2.fromOffset(18, 18),
+        Image = 'rbxassetid://122032243989747',
+        ScaleType = Enum.ScaleType.Fit
+    })
+    RefreshB.MouseButton1Click:Connect(function()
+        Library:RefreshMusicList()
+        Library:CreateNotification('Music', 'Music list refreshed.', 3)
+    end)
     UpdateSectionSize()
 
     local function Fmt(S)
@@ -9025,11 +9040,14 @@ end
     LoopB.MouseButton1Click:Connect(function() Library:MusicSetLoop(not Library:MusicGetLoop()) end)
     Title.MouseButton1Click:Connect(function() Library:RefreshMusicList() end)
 
-    for _, B in ipairs({ PrevB, PlayB, NextB, LoopB }) do
+    -- for _, B in ipairs({ PrevB, PlayB, NextB, LoopB }) do
+    --     B.MouseEnter:Connect(function() B.BackgroundColor3 = Utility:Lighten(Theme.SecondaryElementColor) end)
+    --     B.MouseLeave:Connect(function() B.BackgroundColor3 = Theme.SecondaryElementColor end)
+    -- end
+    for _, B in ipairs({ PrevB, PlayB, NextB, RefreshB, LoopB }) do
         B.MouseEnter:Connect(function() B.BackgroundColor3 = Utility:Lighten(Theme.SecondaryElementColor) end)
         B.MouseLeave:Connect(function() B.BackgroundColor3 = Theme.SecondaryElementColor end)
     end
-
     task.spawn(function()
         while Holder.Parent and not BreakAllLoops do
             pcall(function()
@@ -9050,6 +9068,7 @@ end
                 for _, B in ipairs({ PrevB, PlayB, NextB, LoopB }) do
                     B.TextColor3 = Theme.PrimaryTextColor
                 end
+                RefreshB.MpRefreshIcon.ImageColor3 = Theme.PrimaryTextColor   -- THÊM
             end)
             task.wait(0.2)
         end
