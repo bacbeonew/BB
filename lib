@@ -2286,6 +2286,10 @@ local SoundConns = {}
 local AssetCache = {}
 local SfxDragging = false
 local SliderStamp = 0
+local MusicSound            -- sound của trình phát nhạc
+local MusicName             -- tên file đang chọn / đang phát
+local MusicLoop = false
+local MusicListChangedCallback
 local function EnsureMusicDir()
     if not isfolder('BB') then makefolder('BB') end
     if not isfolder(MUSIC_DIR) then makefolder(MUSIC_DIR) end
@@ -2376,6 +2380,7 @@ local function CleanupSound()
     table.clear(SoundConns)
     if SliderSound then pcall(function() SliderSound:Destroy() end) SliderSound = nil end
     if PreviewSound then pcall(function() PreviewSound:Destroy() end) PreviewSound = nil end
+    if MusicSound then pcall(function() MusicSound:Destroy() end) MusicSound = nil end
     SoundCoreReady = false
 end
 
@@ -2616,9 +2621,14 @@ function Library:RemoveSound(Label)
     return false
 end
 
+-- function Library:SetPreviewVolume(Value)
+--     PreviewVolume = math.clamp(tonumber(Value) or 1, 0, 10)
+--     if PreviewSound then PreviewSound.Volume = PreviewVolume end
+-- end
 function Library:SetPreviewVolume(Value)
     PreviewVolume = math.clamp(tonumber(Value) or 1, 0, 10)
     if PreviewSound then PreviewSound.Volume = PreviewVolume end
+    if MusicSound then MusicSound.Volume = PreviewVolume end   -- slider "Play volume" chỉnh luôn nhạc
 end
 
 function Library:StopSound()
@@ -2709,6 +2719,126 @@ function Library:DeleteMusicFile(Name)
     end
     Library:CreateNotification('Music', 'Please select a music file first.', 4)
     return false
+end
+-- ---------- TRÌNH PHÁT NHẠC (prev / play / next / tua / lặp) ----------
+function Library:OnMusicListChanged(Callback)
+    MusicListChangedCallback = Callback
+end
+
+function Library:RefreshMusicList()
+    if MusicListChangedCallback then task.spawn(MusicListChangedCallback) end
+end
+
+local function DestroyMusic()
+    if MusicSound then
+        local S = MusicSound
+        MusicSound = nil
+        pcall(function() S:Stop() S:Destroy() end)
+    end
+end
+
+function Library:MusicPlay(Name)
+    if not Name or Name == '' then
+        Name = Library:GetMusicFiles()[1]
+        if not Name then
+            Library:CreateNotification('Music', 'No music files in BB/music.', 4)
+            return false
+        end
+    end
+    local Path = MUSIC_DIR..'/'..Name
+    if not isfile(Path) then
+        Library:CreateNotification('Music', 'File not found.', 4)
+        return false
+    end
+    if not GetAsset then
+        Library:CreateNotification('Music', 'Your executor has no getcustomasset.', 5)
+        return false
+    end
+    local Asset = AssetFor(Path)
+    if not Asset then
+        Library:CreateNotification('Music', 'Could not load this file.', 4)
+        return false
+    end
+
+    DestroyMusic()
+    Library:StopSound()          -- tắt bản nghe thử của Sound Player
+    MusicName = Name
+
+    local S = Instance.new('Sound')
+    S.Name = 'BBHMusic'
+    S.SoundId = Asset
+    S.Volume = PreviewVolume
+    S.Looped = MusicLoop
+    S.Parent = SoundService
+    MusicSound = S
+
+    S.Ended:Connect(function()    -- hết bài (không lặp) thì qua bài kế
+        if MusicSound ~= S then return end
+        if #Library:GetMusicFiles() > 1 then Library:MusicStep(1) end
+    end)
+    S:Play()
+
+    task.delay(4, function()
+        if MusicSound == S and S.Parent and not S.IsLoaded then
+            Library:CreateNotification('Music', 'Could not play this file (bad format?).', 5)
+        end
+    end)
+    return true
+end
+
+function Library:MusicStep(Dir)
+    local L = Library:GetMusicFiles()
+    if #L == 0 then
+        Library:CreateNotification('Music', 'No music files in BB/music.', 4)
+        return
+    end
+    local I
+    for Index, N in ipairs(L) do
+        if N == MusicName then I = Index break end
+    end
+    I = (I or (Dir > 0 and 0 or #L + 1)) + Dir
+    if I > #L then I = 1 elseif I < 1 then I = #L end
+    Library:MusicPlay(L[I])
+end
+
+function Library:MusicNext() Library:MusicStep(1) end
+function Library:MusicPrev() Library:MusicStep(-1) end
+
+function Library:MusicToggle()
+    local S = MusicSound
+    if S and S.Parent then
+        if S.IsPlaying then S:Pause() else S:Play() end
+    else
+        Library:MusicPlay(MusicName)
+    end
+end
+
+function Library:MusicSelect(Name)       -- chọn bài từ dropdown; đang phát thì đổi bài luôn
+    if not Name or Name == '' then return end
+    MusicName = Name
+    if MusicSound and MusicSound.IsPlaying then Library:MusicPlay(Name) end
+end
+
+function Library:MusicSeek(Frac)
+    local S = MusicSound
+    if S and S.Parent and S.TimeLength > 0 then
+        S.TimePosition = math.clamp(Frac, 0, 1) * S.TimeLength
+    end
+end
+
+function Library:MusicSetLoop(On)
+    MusicLoop = On and true or false
+    if MusicSound then MusicSound.Looped = MusicLoop end
+end
+
+function Library:MusicGetLoop() return MusicLoop end
+
+function Library:MusicState()
+    local S = MusicSound
+    if S and S.Parent then
+        return { Loaded = true, Name = MusicName, Playing = S.IsPlaying, Pos = S.TimePosition, Len = S.TimeLength, Loop = MusicLoop }
+    end
+    return { Loaded = false, Name = MusicName, Playing = false, Pos = 0, Len = 0, Loop = MusicLoop }
 end
 
 -- gắn tiếng vào nút / toggle / slider vừa tạo
