@@ -4226,6 +4226,23 @@ end
 
 ---------------------------
 
+-- ===== VỊ TRÍ CHUỘT THEO TỌA ĐỘ GUI (tự bù inset) =====
+local ScreenProbe = Utility:Create('Frame', {
+    Name = 'ScreenProbe',
+    Parent = Container,
+    BackgroundTransparency = 1,
+    BorderSizePixel = 0,
+    Position = UDim2.fromOffset(0, 0),
+    Size = UDim2.fromOffset(0, 0)
+})
+
+function Library:GetGuiMouse()
+    local M = UserInputService:GetMouseLocation()
+    local View = workspace.CurrentCamera.ViewportSize
+    local Eff = View - Container.AbsoluteSize          -- phần màn hình bị inset che
+    return M - (Eff - ScreenProbe.AbsolutePosition)
+end
+---------------------------
 local GuiService = game:GetService('GuiService')
 local TooltipFrame, TooltipLabel, TooltipConn
 local TooltipToken = 0
@@ -5310,7 +5327,7 @@ end
                 end)
             end
      
-            function UpdateSectionSize()
+            local function UpdateSectionSize()
                 local ContentSize = Section[Name..'ListLayout'].AbsoluteContentSize
                 -- AbsoluteContentSize đã nhân sẵn UIScale (của cả UI và của group), nên chia ngược lại
                 local S = MainScale.Scale * (Holder:GetAttribute('ContentScale') or 1)
@@ -8526,11 +8543,17 @@ end
                 -- ===== kéo chọn màu =====
                 local RGBPicked, DarkPicked = false, false
 
+                -- local function MousePos()
+                --     local Inset = Container.IgnoreGuiInset and Vector2.new(0, 0) or GuiService:GetGuiInset()
+                --     local M = UserInputService:GetMouseLocation()
+                --     return M.X, M.Y - Inset.Y
+                -- end
+
                 local function MousePos()
-                    local Inset = Container.IgnoreGuiInset and Vector2.new(0, 0) or GuiService:GetGuiInset()
-                    local M = UserInputService:GetMouseLocation()
-                    return M.X, M.Y - Inset.Y
+                    local M = Library:GetGuiMouse()
+                    return M.X, M.Y
                 end
+
 
                 local function DragMove()
                     local MX, MY = MousePos()
