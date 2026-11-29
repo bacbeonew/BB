@@ -5866,6 +5866,12 @@ Utility:Create('TextBox', {
                 UpdateSectionSize()
 
                 Config[Name] = CurrentValue
+do
+    local Fr = (MaximumValue == MinimumValue) and 0 or (CurrentValue - MinimumValue) / (MaximumValue - MinimumValue)
+    SliderTrail.Size = UDim2.new(Fr, 0, 0, 10)
+end
+
+
 
                 if not ImprovePerformance then
                     task.spawn(function()
@@ -8891,6 +8897,173 @@ end
 
                 return GroupFunctions
             end
+
+
+
+            function Elements:CreateMusicPlayer(Name)
+    local Name = Name or 'Music Player'
+    local Funcs = {}
+
+    local function MakeBtn(Id, Text, X, W)
+        return Utility:Create('TextButton', {
+            Name = Id,
+            BackgroundColor3 = Theme.SecondaryElementColor,
+            BorderSizePixel = 0,
+            Position = UDim2.new(0, X, 0, 52),
+            Size = UDim2.new(0, W, 0, 26),
+            Font = Enum.Font.Gotham,
+            Text = Text,
+            TextColor3 = Theme.PrimaryTextColor,
+            TextSize = 14,
+            AutoButtonColor = false
+        }, {
+            Utility:Create('UICorner', { CornerRadius = UDim.new(0, 5), Name = Id..'Corner' })
+        })
+    end
+
+    local Holder = Utility:Create('Frame', {
+        Name = Name..'MusicPlayerHolder',
+        Parent = Section,
+        BackgroundColor3 = Theme.PrimaryElementColor,
+        Size = UDim2.new(0, 410, 0, 84)
+    }, {
+        Utility:Create('UICorner', { CornerRadius = UDim.new(0, 5), Name = 'MpCorner' }),
+        Utility:Create('UIStroke', {
+            Name = 'MpStroke', ApplyStrokeMode = 'Contextual',
+            Color = Theme.UIStrokeColor, LineJoinMode = 'Round', Thickness = 1
+        }),
+        Utility:Create('TextButton', {            -- tên bài (bấm = làm mới danh sách)
+            Name = 'MpTitle',
+            BackgroundTransparency = 1,
+            Size = UDim2.new(0, 300, 0, 26),
+            Font = Enum.Font.Gotham,
+            Text = 'No track',
+            TextColor3 = Theme.PrimaryTextColor,
+            TextSize = 15,
+            TextXAlignment = Enum.TextXAlignment.Left,
+            TextTruncate = Enum.TextTruncate.AtEnd,
+            AutoButtonColor = false
+        }, {
+            Utility:Create('UIPadding', { Name = 'MpTitlePadding', PaddingLeft = UDim.new(0, 7) })
+        }),
+        Utility:Create('TextLabel', {
+            Name = 'MpTime',
+            BackgroundTransparency = 1,
+            Position = UDim2.new(0, 300, 0, 0),
+            Size = UDim2.new(0, 110, 0, 26),
+            Font = Enum.Font.Gotham,
+            Text = '0:00 / 0:00',
+            TextColor3 = Theme.SecondaryTextColor,
+            TextSize = 13,
+            TextXAlignment = Enum.TextXAlignment.Right
+        }, {
+            Utility:Create('UIPadding', { Name = 'MpTimePadding', PaddingRight = UDim.new(0, 7) })
+        }),
+        Utility:Create('TextButton', {            -- thanh tua
+            Name = 'MpSliderButton',
+            BackgroundColor3 = Theme.SecondaryElementColor,
+            BorderSizePixel = 0,
+            Position = UDim2.new(0, 7, 0, 32),
+            Size = UDim2.new(0, 396, 0, 10),
+            Text = '',
+            AutoButtonColor = false
+        }, {
+            Utility:Create('UICorner', { CornerRadius = UDim.new(0, 5), Name = 'MpTrackCorner' }),
+            Utility:Create('Frame', {
+                Name = 'MpSliderTrail',
+                BackgroundColor3 = Color3.fromRGB(0, 125, 255),
+                BorderSizePixel = 0,
+                Size = UDim2.new(0, 0, 0, 10)
+            }, {
+                Utility:Create('UICorner', { CornerRadius = UDim.new(0, 5), Name = 'MpTrailCorner' })
+            })
+        }),
+        MakeBtn('MpPrev', '|<', 7, 60),
+        MakeBtn('MpPlay', 'Play', 73, 90),
+        MakeBtn('MpNext', '>|', 169, 60),
+        MakeBtn('MpLoop', 'Loop: Off', 313, 90)
+    })
+
+    local Title, TimeLbl = Holder.MpTitle, Holder.MpTime
+    local Track = Holder.MpSliderButton
+    local Trail = Track.MpSliderTrail
+    local PrevB, PlayB, NextB, LoopB = Holder.MpPrev, Holder.MpPlay, Holder.MpNext, Holder.MpLoop
+
+    UpdateSectionSize()
+
+    local function Fmt(S)
+        S = math.max(0, math.floor(S or 0))
+        return string.format('%d:%02d', S // 60, S % 60)
+    end
+
+    local Dragging = false
+    local function SeekTo()
+        local Fr = math.clamp((UserInputService:GetMouseLocation().X - Track.AbsolutePosition.X) / Track.AbsoluteSize.X, 0, 1)
+        Trail.Size = UDim2.new(Fr, 0, 0, 10)
+        Library:MusicSeek(Fr)
+    end
+
+    Track.MouseButton1Down:Connect(function()
+        Dragging = true
+        SeekTo()
+        local Move = UserInputService.InputChanged:Connect(function(I)
+            if I.UserInputType == Enum.UserInputType.MouseMovement then SeekTo() end
+        end)
+        local End
+        End = UserInputService.InputEnded:Connect(function(I)
+            if I.UserInputType == Enum.UserInputType.MouseButton1 then
+                Dragging = false
+                Move:Disconnect()
+                End:Disconnect()
+            end
+        end)
+    end)
+
+    PrevB.MouseButton1Click:Connect(function() Library:MusicPrev() end)
+    NextB.MouseButton1Click:Connect(function() Library:MusicNext() end)
+    PlayB.MouseButton1Click:Connect(function() Library:MusicToggle() end)
+    LoopB.MouseButton1Click:Connect(function() Library:MusicSetLoop(not Library:MusicGetLoop()) end)
+    Title.MouseButton1Click:Connect(function() Library:RefreshMusicList() end)
+
+    for _, B in ipairs({ PrevB, PlayB, NextB, LoopB }) do
+        B.MouseEnter:Connect(function() B.BackgroundColor3 = Utility:Lighten(Theme.SecondaryElementColor) end)
+        B.MouseLeave:Connect(function() B.BackgroundColor3 = Theme.SecondaryElementColor end)
+    end
+
+    task.spawn(function()
+        while Holder.Parent and not BreakAllLoops do
+            pcall(function()
+                local St = Library:MusicState()
+                Title.Text = (St.Name and St.Name ~= '') and St.Name or 'No track (click to refresh)'
+                Title.TextColor3 = Theme.PrimaryTextColor
+                TimeLbl.Text = Fmt(St.Pos)..' / '..Fmt(St.Len)
+                TimeLbl.TextColor3 = Theme.SecondaryTextColor
+                PlayB.Text = St.Playing and 'Pause' or 'Play'
+                LoopB.Text = St.Loop and 'Loop: On' or 'Loop: Off'
+                if not Dragging then
+                    local Fr = (St.Len > 0) and (St.Pos / St.Len) or 0
+                    Trail.Size = UDim2.new(math.clamp(Fr, 0, 1), 0, 0, 10)
+                end
+                Holder.BackgroundColor3 = Theme.PrimaryElementColor
+                Holder.MpStroke.Color = Theme.UIStrokeColor
+                Track.BackgroundColor3 = Theme.SecondaryElementColor
+                for _, B in ipairs({ PrevB, PlayB, NextB, LoopB }) do
+                    B.TextColor3 = Theme.PrimaryTextColor
+                end
+            end)
+            task.wait(0.2)
+        end
+    end)
+
+    return Funcs
+end
+
+
+
+
+
+
+
 
             -- ===== Tooltip + Keybind panel + ô nhập phím cho toggle =====
             local CreateNames = {}
