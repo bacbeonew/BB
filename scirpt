@@ -1,1 +1,2441 @@
-lc
+-- ===== khu vực chứa reset funcion cũ =====
+local env = getgenv()
+local LoadStart = tick()
+--invi 'chacv :)'
+local Camera = workspace.CurrentCamera
+local InvisClone
+local OriginalCameraSubject
+
+
+
+
+if env.MyHubCleanup then
+    pcall(env.MyHubCleanup)
+    env.MyHubCleanup = nil
+end
+env.MyHubRunId = (env.MyHubRunId or 0) + 1
+local RunId = env.MyHubRunId
+
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local CoreGui = game:GetService("CoreGui")
+
+local Player = Players.LocalPlayer
+local UIName = "BBH | MyHub"
+
+-- ===== DANH SÁCH GAME HỖ TRỢ =====
+-- Thêm game mới: thêm 1 dòng { Id = "tên", PlaceIds = { ... } }
+-- Id cũng là tên thư mục config: hello/<Id>
+local GAMES = {
+    { Id = "doors", PlaceIds = { 6516141723, 6839171747 } },  -- sảnh, game chính
+    -- { Id = "newgame", PlaceIds = { 1234567890 } },
+}
+
+local CurrentGame = "other game"
+for _, G in ipairs(GAMES) do
+    if table.find(G.PlaceIds, game.PlaceId) then
+        CurrentGame = G.Id
+        break
+    end
+end
+
+local IsDoors = CurrentGame == "doors"
+local ConfigPath = "BB/" .. CurrentGame
+
+
+for _, Path in ipairs({ "BB", ConfigPath }) do
+    if not isfolder(Path) then makefolder(Path) end
+end
+
+
+
+
+local Connections = {}
+local function Track(Conn)
+    table.insert(Connections, Conn)
+    return Conn
+end
+
+-- Trạng thái (khai báo trước để Cleanup dùng được)
+local SpeedBoostValue = 0
+local SpeedBoostEnabled = false
+local RemoveAccelEnabled = false
+
+local GetGameSpeed -- khai báo trước, định nghĩa bên dưới
+
+
+
+local function Cleanup()
+    if env.MyHubGeneralCleanup then pcall(env.MyHubGeneralCleanup); env.MyHubGeneralCleanup = nil end  -- THÊM
+    local OldGui = CoreGui:FindFirstChild(UIName)   -- THÊM
+    if OldGui then OldGui:Destroy() end              -- THÊM
+
+    
+    
+
+
+
+
+    SpeedBoostEnabled = false
+    RemoveAccelEnabled = false
+
+    for _, Conn in ipairs(Connections) do
+        pcall(function() Conn:Disconnect() end)
+    end
+    table.clear(Connections)
+
+    -- Trả speed về bình thường
+    local Character = Player.Character
+    local Humanoid = Character and Character:FindFirstChildOfClass("Humanoid")
+    if Character and Humanoid and GetGameSpeed then
+        pcall(function() Humanoid.WalkSpeed = GetGameSpeed(Character, Humanoid) end)
+    end
+end
+env.MyHubCleanup = Cleanup
+--===================KHU VỰC TẠO FUNCION ALL GAME"nút trg ui sẽ gọi các fun ở đây ==============
+-----------phần tạo cho game doors-----------------
+
+-----------list doors---------------------
+
+-----------phần tạo fun cho game khác--------------
+
+-----------list game khac nếu có-------
+
+-- ===== UI =====
+local Library = loadstring(game:HttpGet("https://raw.githubusercontent.com/bacbeonew/BB/refs/heads/main/lib"))()
+-- hoặc link gốc: https://raw.githubusercontent.com/VisualRoblox/Roblox/main/UI-Libraries/Visual%20UI%20Library/Source.lua
+if env.MyHubRunId ~= RunId then return end  -- có bản chạy mới hơn rồi thì bản này dừng
+--https://github.com/VisualRoblox/Roblox/blob/main/UI-Libraries/Visual%20UI%20Library/Example.lua
+
+
+
+
+local Players = game:GetService("Players")
+local MarketplaceService = game:GetService("MarketplaceService")
+local LocalPlayer = Players.LocalPlayer
+
+local GameName = "Unknown Game"
+local ok, info = pcall(function()
+    return MarketplaceService:GetProductInfo(game.PlaceId)
+end)
+if ok and info and info.Name then
+    GameName = info.Name
+elseif game.Name ~= "" and game.Name ~= "Game" then
+    GameName = game.Name
+end
+
+-- Căn giữa UI (chạy song song, bắt khung ngay khi lib vừa tạo xong)
+task.spawn(function()
+    local Gui = CoreGui:WaitForChild(UIName)
+    local Main = Gui:WaitForChild("Main")
+    Gui.IgnoreGuiInset = true
+    Main.AnchorPoint = Vector2.new(0.5, 0.5)
+    Main.Position = UDim2.new(0.5, 0, 0.5, 0)
+end)
+
+
+local Window = Library:CreateWindow(
+    "BBH",                                 
+    GameName,                                   
+    "Hello, " .. LocalPlayer.DisplayName,        
+    "rbxassetid://100698867542221",
+    false,
+    ConfigPath,                                   
+    "Default"
+)
+
+
+-- ===== INFO TAB (hiện ở mọi game) =====
+-- ===== DỮ LIỆU (sửa ở đây) =====
+local SCRIPT_VERSION = 'v1.0'
+local SCRIPT_UPDATED = '29/11/2026'      -- sửa tay mỗi lần cập nhật script
+
+local HttpService = game:GetService('HttpService')
+local Stats = game:GetService('Stats')
+
+-- đếm số lần chạy script (file riêng, dùng chung mọi game)
+local UserDataFile = 'BB/userdata.json'
+local TotalExec = 1
+do
+    local Data = {}
+    if isfile(UserDataFile) then
+        local Ok, D = pcall(function() return HttpService:JSONDecode(readfile(UserDataFile)) end)
+        if Ok and type(D) == 'table' then Data = D end
+    end
+    Data.TotalExecutions = (tonumber(Data.TotalExecutions) or 0) + 1
+    TotalExec = Data.TotalExecutions
+    pcall(writefile, UserDataFile, HttpService:JSONEncode(Data))
+end
+
+local InfoTab = Window:CreateTab(
+    'Info', false, 'rbxassetid://4430514630',        -- đổi icon nếu muốn
+    Vector2.new(0, 0), Vector2.new(0, 0)
+)
+local CREDITS = {
+    { Role = 'Script',       Name = 'TEN_NGUOI_LAM_SCRIPT' },
+    { Role = 'Theme / UI',   Name = 'TEN_NGUOI_LAM_THEME' },
+    { Role = 'Features',     Name = 'TEN_NGUOI_LAM_CHUC_NANG' },
+}
+
+-- mới nhất để trên cùng. Added / Removed / Changed: thêm bớt dòng tùy ý, để {} nếu không có
+local CHANGELOG = {
+    {
+        Version = 'v1.0',
+        Date = '29/11/2026',
+        Added = {
+            'Info tab (user, credit, change log, executor)',
+            'Auto Execute toggle',
+            'Bad notification (sound cố định)',
+            'Group Sound: nhạc, thư mục BB/music',
+            'Auto load theme / config',
+        },
+        Removed = {
+            'Startup sound dropdown',
+        },
+        Changed = {
+            'Slider sound lặp khi giữ, dừng khi thả',
+            'Theme lưu thêm thông báo + sound',
+        },
+    },
+}
+
+-- executor
+local ExecClient, ExecVersion = 'Unknown', 'Unknown'
+if identifyexecutor then
+    local Ok, N, V = pcall(identifyexecutor)
+    if Ok then
+        ExecClient = tostring(N or 'Unknown')
+        ExecVersion = tostring(V or 'Unknown')
+    end
+end
+
+-- ===== GROUP 1: USER INFO (trái) =====
+local UserGroup = InfoTab:CreateGroup('User Info', 'Left', false)
+
+local UserSection = UserGroup:CreateSection('Profile')
+UserSection:CreateImage(
+    'Avatar',
+    'rbxthumb://type=AvatarHeadShot&id=' .. LocalPlayer.UserId .. '&w=150&h=150',
+    UDim2.new(0, 100, 0, 100),
+    true                                  -- mở sẵn
+)
+UserSection:CreateLabel('Display name: ' .. LocalPlayer.DisplayName)
+UserSection:CreateLabel('Username: @' .. LocalPlayer.Name)
+UserSection:CreateLabel('User ID: ' .. LocalPlayer.UserId)
+UserSection:CreateLabel('Account age: ' .. LocalPlayer.AccountAge .. ' days')
+UserSection:CreateLabel('Total executions: ' .. TotalExec)
+
+local SessionSection = UserGroup:CreateSection('Session')
+SessionSection:CreateLabel('Game: ' .. GameName)
+SessionSection:CreateLabel('Place ID: ' .. game.PlaceId)
+--local PlayersLabel = SessionSection:CreateLabel('Players: ' .. #Players:GetPlayers() .. '/' .. Players.MaxPlayers)
+local SessionLabel = SessionSection:CreateLabel('Session: 00:00:00')
+local PerfLabel = SessionSection:CreateLabel('FPS: -  |  Ping: - ms')
+
+-- ===== GROUP 2: CREDITS (phải) =====
+local CreditGroup = InfoTab:CreateGroup('Credits', 'Right', false)
+
+local CreditSection = CreditGroup:CreateSection('Made by')
+for _, C in ipairs(CREDITS) do
+    CreditSection:CreateLabel(C.Role .. ': ' .. C.Name)
+end
+
+local ThanksSection = CreditGroup:CreateSection('Thanks')
+--ThanksSection:CreateLabel(LocalPlayer.DisplayName)
+--ThanksSection:CreateLabel('for using this script')
+ThanksSection:CreateParagraph('Thank you', LocalPlayer.DisplayName .. ' for using this script')
+-- ===== GROUP 3: CHANGE LOG (trái) =====
+local LogGroup = InfoTab:CreateGroup('Change Log', 'Left', false)
+
+for _, Entry in ipairs(CHANGELOG) do
+    local LogSection = LogGroup:CreateSection(Entry.Version .. '  -  ' .. Entry.Date)
+    local function AddList(Title, List, Mark)
+        if not List or #List == 0 then return end
+        local Lines = {}
+        for _, Text in ipairs(List) do Lines[#Lines + 1] = Mark .. ' ' .. Text end
+        LogSection:CreateParagraph(Title, table.concat(Lines, '\n'))
+    end
+    AddList('Added', Entry.Added, '+')
+    AddList('Removed', Entry.Removed, '-')
+    AddList('Changed', Entry.Changed, '*')
+end
+
+-- ===== GROUP 4: EXECUTOR (phải) =====
+local ExecGroup = InfoTab:CreateGroup('Executor', 'Right', false)
+
+local ExecSection = ExecGroup:CreateSection('Client')
+ExecSection:CreateLabel('Client: ' .. ExecClient)
+ExecSection:CreateLabel('Client version: ' .. ExecVersion)
+ExecSection:CreateLabel('Script version: ' .. SCRIPT_VERSION)
+
+-- Test result: kiểm tra executor có hỗ trợ các hàm script cần không
+local TESTS = {
+    { 'loadstring',          { 'loadstring' } },
+    { 'writefile / readfile', { 'writefile', 'readfile' } },
+    { 'isfile / listfiles',   { 'isfile', 'listfiles' } },
+    { 'makefolder / delfile', { 'makefolder', 'delfile' } },
+    { 'getcustomasset',       { 'getcustomasset', 'getsynasset' } },
+    { 'queue_on_teleport',    { 'queue_on_teleport', 'syn.queue_on_teleport', 'fluxus.queue_on_teleport' } },
+    { 'setclipboard',         { 'setclipboard', 'toclipboard' } },
+    { 'getconnections',       { 'getconnections' } },
+    { 'identifyexecutor',     { 'identifyexecutor' } },
+    { 'cloneref',             { 'cloneref' } },
+    { 'hookmetamethod',       { 'hookmetamethod' } },
+    { 'fireproximityprompt',  { 'fireproximityprompt' } },
+}
+
+local function ResolvePath(Path)
+    local V = getgenv()
+    for Part in Path:gmatch('[^%.]+') do
+        if type(V) ~= 'table' then return nil end
+        V = V[Part]
+    end
+    return V
+end
+
+local function RunTest()
+    local Lines, Pass = {}, 0
+    for _, T in ipairs(TESTS) do
+        local Has = false
+        for _, Path in ipairs(T[2]) do
+            if typeof(ResolvePath(Path)) == 'function' then Has = true break end
+        end
+        if Has then Pass += 1 end
+        Lines[#Lines + 1] = (Has and '✅   ' or '❌   ') .. T[1]
+    end
+    return table.concat(Lines, '\n'), Pass, #TESTS
+end
+
+local TestSection = ExecGroup:CreateSection('Test result')
+local FirstText, FirstPass, TestTotal = RunTest()
+local TestSummary = TestSection:CreateLabel('Supported: ' .. FirstPass .. '/' .. TestTotal)
+local TestParagraph = TestSection:CreateParagraph('Functions', FirstText)
+
+TestSection:CreateButton('Run test again', function()
+    local Text, Pass, Total = RunTest()
+    TestParagraph:UpdateParagraph('Functions', Text)
+    TestSummary:UpdateLabel('Supported: ' .. Pass .. '/' .. Total)
+    if Pass == Total then
+        Library:CreateNotification('Executor test', 'All ' .. Total .. ' functions supported.', 4)
+    else
+        Library:CreateBadNotification('Executor test', (Total - Pass) .. ' function(s) not supported.', 5)
+    end
+end)
+
+
+
+-- cập nhật mỗi giây, tự dừng khi unload hoặc có bản chạy mới
+local StartTime = os.clock()
+task.spawn(function()
+    local Frames, Last = 0, os.clock()
+    local Conn = Track(RunService.Heartbeat:Connect(function() Frames += 1 end))
+    while env.MyHubRunId == RunId and CoreGui:FindFirstChild(UIName) do
+        task.wait(1)
+        local Now = os.clock()
+        local Fps = math.floor(Frames / math.max(Now - Last, 0.001) + 0.5)
+        Frames, Last = 0, Now
+
+        local Ping = 0
+        pcall(function() Ping = math.floor(Stats.Network.ServerStatsItem['Data Ping']:GetValue()) end)
+
+        local T = math.floor(Now - StartTime)
+       -- PlayersLabel:UpdateLabel('Players: ' .. #Players:GetPlayers() .. '/' .. Players.MaxPlayers)
+        SessionLabel:UpdateLabel(string.format('Session: %02d:%02d:%02d', T // 3600, (T % 3600) // 60, T % 60))
+        PerfLabel:UpdateLabel('FPS: ' .. Fps .. '  |  Ping: ' .. Ping .. ' ms')
+    end
+    pcall(function() Conn:Disconnect() end)
+end)
+-- ===== HẾT INFO TAB =====
+
+
+
+local MainTab = Window:CreateTab(
+    "server", true, "rbxassetid://9692125126",
+    Vector2.new(0, 0), Vector2.new(0, 0)
+)
+
+local TeleportService = game:GetService("TeleportService")
+
+local ServerSection = MainTab:CreateSection("Server")
+
+ServerSection:CreateButton("Rejoin Server", function()
+    Library:CreatePrompt('TwoButton', 'Rejoin Server', 'Rejoin the current server?', {
+        'No',
+        function() end,
+        'Yes',
+        function()
+            if #Players:GetPlayers() <= 1 then
+                -- một mình trong server thì server đóng ngay, nên teleport vào server mới
+                TeleportService:Teleport(game.PlaceId, Player)
+            else
+                TeleportService:TeleportToPlaceInstance(game.PlaceId, game.JobId, Player)
+            end
+        end
+    })
+end)
+
+-- ===== SERVER HOP =====
+ServerSection:CreateButton("Server Hop", function()
+    Library:CreatePrompt('TwoButton', 'Server Hop', 'Move to another server?', {
+        'No', function() end,
+        'Yes', function()
+            task.spawn(function()
+                local Ok, Err = pcall(function()
+                    loadstring(game:HttpGet("https://raw.githubusercontent.com/LeoKholYt/roblox/main/lk_serverhop.lua"))()
+                end)
+                if not Ok then Library:CreateBadNotification('Server Hop', 'Failed: ' .. tostring(Err), 5) end
+            end)
+        end
+    })
+end)
+
+-- ===== PLAYERS =====
+local PlayerListSection = MainTab:CreateSection("Players")
+local CountLabel = PlayerListSection:CreateLabel('Players: -/-')
+local ViewingLabel = PlayerListSection:CreateLabel('Viewing: None')
+
+local ClockLabel = PlayerListSection:CreateLabel('Time: --:--:--')
+task.spawn(function()
+    while env.MyHubRunId == RunId and CoreGui:FindFirstChild(UIName) do
+        pcall(function()
+            ClockLabel:UpdateLabel(os.date('Time: %H:%M:%S  |  %d/%m/%Y'))
+        end)
+        task.wait(1)
+    end
+end)
+
+local SelectedPlayer, SpectateTarget, SpectateConn = nil, nil, nil
+
+local function PlayerText(P) return P.DisplayName .. ' (@' .. P.Name .. ')' end
+
+local function GetPlayerList()
+    local L = {}
+    for _, P in ipairs(Players:GetPlayers()) do
+        if P ~= Player then L[#L + 1] = PlayerText(P) end
+    end
+    table.sort(L, function(A, B) return A:lower() < B:lower() end)
+    return L
+end
+
+local function FindByText(Text)
+    local Name = Text and Text:match('%(@([%w_]+)%)$')
+    local P = Name and Players:FindFirstChild(Name)
+    return (P and P:IsA('Player')) and P or nil
+end
+
+local function StopSpectate()
+    if SpectateConn then pcall(function() SpectateConn:Disconnect() end) SpectateConn = nil end
+    SpectateTarget = nil
+    local Hum = Player.Character and Player.Character:FindFirstChildOfClass('Humanoid')
+    if workspace.CurrentCamera and Hum then workspace.CurrentCamera.CameraSubject = Hum end
+    pcall(function() ViewingLabel:UpdateLabel('Viewing: None') end)
+end
+
+local function Spectate(P)
+    StopSpectate()
+    SpectateTarget = P
+    local function Apply(Char)
+        local Hum = Char:WaitForChild('Humanoid', 5)
+        if Hum and SpectateTarget == P then workspace.CurrentCamera.CameraSubject = Hum end
+    end
+    SpectateConn = P.CharacterAdded:Connect(function(C) task.spawn(Apply, C) end)  -- respawn vẫn bám theo
+    if P.Character then task.spawn(Apply, P.Character) end
+    ViewingLabel:UpdateLabel('Viewing: ' .. PlayerText(P))
+end
+
+local PlayerDrop = PlayerListSection:CreateDropdown('Player list', GetPlayerList(), nil, 0.25, function(Value)
+    SelectedPlayer = FindByText(Value)
+end)
+Library:IgnoreConfig('Player list')
+
+PlayerListSection:CreateButton('Check Player', function()
+    if not SelectedPlayer or SelectedPlayer.Parent ~= Players then
+        Library:CreateNotification('Check Player', 'Select a player in the server first.', 4)
+        return
+    end
+    Spectate(SelectedPlayer)
+end)
+
+PlayerListSection:CreateButton('Uncheck Player', function()
+    StopSpectate()
+end)
+
+-- người đang xem thoát thì trả camera, unload cũng trả camera
+Track(Players.PlayerRemoving:Connect(function(P)
+    if P == SpectateTarget then StopSpectate() end
+end))
+Track({ Disconnect = function() StopSpectate() end })
+
+local function RefreshPlayers()
+    CountLabel:UpdateLabel('Players: ' .. #Players:GetPlayers() .. '/' .. Players.MaxPlayers)
+    PlayerDrop:UpdateDropdown(GetPlayerList())
+    if SelectedPlayer and SelectedPlayer.Parent ~= Players then
+        SelectedPlayer = nil
+        PlayerDrop:Reset()
+    end
+end
+
+local AutoRefresh, RefreshInterval = true, 5
+PlayerListSection:CreateToggle('Auto refresh', true, Color3.fromRGB(0, 125, 255), 0.25, function(V) AutoRefresh = V end)
+PlayerListSection:CreateSlider('Refresh every (s)', 1, 60, 5, Color3.fromRGB(0, 125, 255), function(V) RefreshInterval = V end)
+PlayerListSection:CreateButton('Refresh now', RefreshPlayers)
+
+RefreshPlayers()
+task.spawn(function()
+    local Elapsed = 0
+    while env.MyHubRunId == RunId and CoreGui:FindFirstChild(UIName) do
+        task.wait(0.5)
+        Elapsed += 0.5
+        if AutoRefresh and Elapsed >= RefreshInterval then
+            Elapsed = 0
+            pcall(RefreshPlayers)
+        end
+    end
+end)
+
+
+
+--============================
+
+
+
+
+-- =====================================================================
+-- LOCAL + VISUAL (game khác)
+-- =====================================================================
+local Lighting = game:GetService("Lighting")
+local TweenService = game:GetService("TweenService")
+local SoundService = game:GetService("SoundService")
+local UserInputService = game:GetService("UserInputService")
+
+local BLUE = Color3.fromRGB(0, 125, 255)
+
+local function R(n) return math.floor(n + 0.5) end
+local function GetHum()
+    local c = Player.Character
+    return c and c:FindFirstChildOfClass("Humanoid")
+end
+local function GetRoot()
+    local c = Player.Character
+    return c and (c:FindFirstChild("HumanoidRootPart") or c.PrimaryPart)
+end
+local function GetJump(h) return h.UseJumpPower and h.JumpPower or h.JumpHeight end
+local function SetJump(h, v)
+    if h.UseJumpPower then h.JumpPower = v else h.JumpHeight = v end
+end
+
+-- ===================== TRẠNG THÁI =====================
+local SpeedOn, JumpOn, GravOn = false, false, false
+local SpeedVal, JumpVal, GravVal = 16, 50, 196
+local Defaults = { Speed = 16, Jump = 50, Gravity = workspace.Gravity }
+
+local NoclipOn = false
+local NoclipSaved = setmetatable({}, { __mode = "k" })
+
+local FlyOn, FlySpeed = false, 3
+local FlyBV, FlyBG
+
+local AudioOn = false
+local OwnSounds = setmetatable({}, { __mode = "k" })
+local MutedOrig = setmetatable({}, { __mode = "k" })
+
+local InvisOn, InvisBusy = false, false
+local InfJumpOn = false
+local InvisOrig = setmetatable({}, { __mode = "k" })
+local INVIS_FAR = Vector3.new(-25.95, 84, 3537.55)
+
+local GodOn, GodMax = false, 100
+local TouchOrig = setmetatable({}, { __mode = "k" })
+
+local EspOn, EspColor = false, Color3.fromRGB(255, 255, 255)
+local EspObjs = {}
+
+local DayOn, DayReady, OrigClock = false, false, nil
+local DayTarget = 12
+local FbOn, FbColor, FbOrig = false, Color3.fromRGB(255, 255, 255), nil
+
+-- ===================== MẶC ĐỊNH (speed / jump / gravity) =====================
+-- Lưu lúc load script, và lưu lại mỗi lần respawn nếu mục đó đang tắt.
+local function CaptureDefaults()
+    local h = GetHum()
+    if h then
+        if not SpeedOn then Defaults.Speed = h.WalkSpeed end
+        if not JumpOn then Defaults.Jump = GetJump(h) end
+    end
+    if not GravOn then Defaults.Gravity = workspace.Gravity end
+end
+CaptureDefaults()
+SpeedVal = R(Defaults.Speed)
+JumpVal = R(Defaults.Jump)
+GravVal = R(Defaults.Gravity)
+
+-- ===================== NOCLIP =====================
+local function SnapshotCollide()
+    local c = Player.Character
+    if not c then return end
+    for _, p in ipairs(c:GetDescendants()) do
+        if p:IsA("BasePart") and NoclipSaved[p] == nil then
+            NoclipSaved[p] = p.CanCollide
+        end
+    end
+end
+
+local function RestoreCollide()
+    for part, v in pairs(NoclipSaved) do
+        if part.Parent then part.CanCollide = v end
+    end
+    table.clear(NoclipSaved)
+end
+
+-- ===================== FLY (kiểu Sirius) =====================
+local function EnsureFlyMovers()
+    if FlyBV and FlyBV.Parent ~= nil or FlyBV then return end
+    FlyBV = Instance.new("BodyVelocity")
+    FlyBV.MaxForce = Vector3.one * 9e9
+    FlyBV.Velocity = Vector3.zero
+    FlyBG = Instance.new("BodyGyro")
+    FlyBG.MaxTorque = Vector3.one * 9e9
+    FlyBG.P = 9e4
+    local cam = workspace.CurrentCamera
+    if cam then FlyBG.CFrame = cam.CFrame.Rotation end
+end
+
+local function StopFly()
+    if FlyBV then FlyBV.Velocity = Vector3.zero FlyBV.Parent = nil end
+    if FlyBG then FlyBG.Parent = nil end
+    local h = GetHum()
+    if h then h.PlatformStand = false end
+end
+
+-- ===================== GLOBAL AUDIO =====================
+-- Âm thanh của hub (nhạc mp3, noti, sfx) nằm trong SoundService và được tạo SAU khi script chạy.
+local function IsOwnSound(s)
+    return OwnSounds[s] or s.Name:sub(1, 3) == "BBH" or s:IsDescendantOf(CoreGui)
+end
+
+Track(SoundService.ChildAdded:Connect(function(s)
+    if s:IsA("Sound") then OwnSounds[s] = true end
+end))
+
+local function MuteSound(s)
+    if not s:IsA("Sound") or IsOwnSound(s) then return end
+    if MutedOrig[s] == nil then MutedOrig[s] = s.Volume end
+    s.Volume = 0
+end
+
+local function RestoreAudio()
+    for s, v in pairs(MutedOrig) do
+        if s.Parent then s.Volume = v end
+    end
+    table.clear(MutedOrig)
+end
+
+Track(game.DescendantAdded:Connect(function(i)
+    if AudioOn and i:IsA("Sound") then MuteSound(i) end
+end))
+
+-- ===================== TÀNG HÌNH (từ file Invis) =====================
+
+-- local INVIS_HEIGHT = 1e6   -- bay lên cao bao nhiêu stud so với chỗ đang đứng
+
+-- local function DisableInvis()
+--     for _, s in ipairs(workspace:GetChildren()) do
+--         if s.Name == "invischair" then s:Destroy() end
+--     end
+--     for p, t in pairs(InvisOrig) do
+--         if p.Parent then p.Transparency = t end
+--     end
+--     table.clear(InvisOrig)
+--     local h = GetHum()
+--     if h then h.Sit = false end
+-- end
+
+-- local function EnableInvis()
+--     local char = Player.Character
+--     local root = GetRoot()
+--     local torso = char and (char:FindFirstChild("Torso") or char:FindFirstChild("UpperTorso"))
+--     if not (char and root and torso) then return false end
+
+--     -- 1) lưu vị trí hiện tại
+--     local saved = root.CFrame
+
+--     for _, p in ipairs(char:GetDescendants()) do
+--         if p:IsA("BasePart") and p.Name ~= "HumanoidRootPart" then
+--             InvisOrig[p] = p.Transparency
+--             p.Transparency = 0.5
+--         end
+--     end
+
+--     -- 2) tele lên rất cao (ngoài map)
+--     char:PivotTo(saved + Vector3.new(0, INVIS_HEIGHT, 0))
+--     root.AssemblyLinearVelocity = Vector3.zero
+--     task.wait(0.15)
+--     if not (root.Parent and torso.Parent) then return false end
+
+--     -- 3) ghế vô hình hàn vào người ở trên cao
+--     local Seat = Instance.new("Seat")
+--     Seat.Name = "invischair"
+--     Seat.Anchored = false
+--     Seat.CanCollide = false
+--     Seat.Transparency = 1
+--     Seat.CFrame = torso.CFrame
+--     Seat.Parent = workspace
+--     local Weld = Instance.new("Weld")
+--     Weld.Part0 = Seat
+--     Weld.Part1 = torso
+--     Weld.Parent = Seat
+
+--     -- 4) kéo ghế (kèm người) về vị trí cũ
+--     Seat.CFrame = saved
+--     return true
+-- end
+
+-- local INVIS_HEIGHT = 100     -- bay lên cao bao nhiêu stud trước khi bật tàng hình
+-- local INVIS_GHOST = 0.5       -- độ mờ của "cái bóng" (0 = rõ, 1 = trong suốt hẳn)
+
+-- local function SetSeatedEnabled(State)
+--     local h = GetHum()
+--     if h then pcall(function() h:SetStateEnabled(Enum.HumanoidStateType.Seated, State) end) end
+-- end
+
+-- local function DisableInvis()
+--     for _, s in ipairs(workspace:GetChildren()) do
+--         if s.Name == "invischair" then s:Destroy() end
+--     end
+--     -- trả độ trong suốt gốc của từng part / decal
+--     for p, t in pairs(InvisOrig) do
+--         if p.Parent then p.Transparency = t end
+--     end
+--     table.clear(InvisOrig)
+--     SetSeatedEnabled(true)
+--     local h = GetHum()
+--     if h then h.Sit = false end
+-- end
+
+-- local function EnableInvis()
+--     local char = Player.Character
+--     local root = GetRoot()
+--     local hum = GetHum()
+--     local torso = char and (char:FindFirstChild("Torso") or char:FindFirstChild("UpperTorso"))
+--     if not (char and root and hum and torso) then return false end
+
+--     -- 1) lưu vị trí lúc bật
+--     local saved = root.CFrame
+
+--     -- chặn Humanoid tự ngồi khi chạm ghế (nguyên nhân khựng)
+--     SetSeatedEnabled(false)
+
+--     -- khóa camera để không thấy cảnh bay lên trời
+--     local cam = workspace.CurrentCamera
+--     local camType, camCF = cam.CameraType, cam.CFrame
+--     cam.CameraType = Enum.CameraType.Scriptable
+--     cam.CFrame = camCF
+
+--     -- 2) bay lên cao
+--     char:PivotTo(saved + Vector3.new(0, INVIS_HEIGHT, 0))
+--     root.AssemblyLinearVelocity = Vector3.zero
+--     task.wait(0.15)
+--     if not (root.Parent and torso.Parent) then
+--         cam.CameraType = camType
+--         SetSeatedEnabled(true)
+--         return false
+--     end
+
+--     -- 3) ghế vô hình hàn vào người (giữ nguyên thuộc tính mặc định)
+--     local Seat = Instance.new("Seat")
+--     Seat.Name = "invischair"
+--     Seat.Anchored = false
+--     Seat.CanCollide = false
+--     Seat.Transparency = 1
+--     Seat.CFrame = torso.CFrame
+--     Seat.Parent = workspace
+
+--     local Weld = Instance.new("Weld")
+--     Weld.Part0 = Seat
+--     Weld.Part1 = torso
+--     Weld.Parent = Seat
+
+--     --4) kéo về đúng chỗ lúc bật
+--     Seat.CFrame = saved
+--     root.AssemblyLinearVelocity = Vector3.zero
+
+--     task.wait()
+--     cam.CameraType = camType
+--     return true
+-- end
+
+-- -- giữ nhân vật mờ như cái bóng suốt lúc tàng hình
+-- Track(RunService.Heartbeat:Connect(function()
+--     if not InvisOn then return end
+--     local c = Player.Character
+--     if not c then return end
+--     for _, p in ipairs(c:GetDescendants()) do
+--         if (p:IsA("BasePart") or p:IsA("Decal")) and p.Name ~= "HumanoidRootPart" then
+--             if InvisOrig[p] == nil then InvisOrig[p] = p.Transparency end
+--             if p.Transparency ~= INVIS_GHOST then p.Transparency = INVIS_GHOST end
+--         end
+--     end
+-- end))
+local function CreateInvisClone()
+    local char = Player.Character
+    if not char then return false end
+
+    local oldArchivable = char.Archivable
+    char.Archivable = true
+
+    local success, clone = pcall(function()
+        return char:Clone()
+    end)
+
+    char.Archivable = oldArchivable
+
+    if not success or not clone then
+        return false
+    end
+
+    InvisClone = clone
+    clone.Name = "BBH_InvisClone"
+
+    -- Xóa script khỏi bản sao
+    for _, obj in ipairs(clone:GetDescendants()) do
+        if obj:IsA("Script") or obj:IsA("LocalScript") then
+            obj:Destroy()
+        elseif obj:IsA("BasePart") then
+            obj.CanCollide = false
+        end
+    end
+
+    clone.Parent = workspace
+clone:PivotTo(char:GetPivot())
+
+if not clone:FindFirstChildOfClass("Humanoid") then
+    clone:Destroy()
+    InvisClone = nil
+    return false
+end
+
+return true
+end
+
+-- local function SetInvisCamera()
+--     local hum = InvisClone and InvisClone:FindFirstChildOfClass("Humanoid")
+
+--     if hum then
+--         OriginalCameraSubject = Camera.CameraSubject
+--         Camera.CameraSubject = hum
+--     end
+-- end
+
+-- local function ResetInvisCamera()
+--     if OriginalCameraSubject then
+--         Camera.CameraSubject = OriginalCameraSubject
+--         OriginalCameraSubject = nil
+--     end
+-- end
+local function SetInvisCamera()
+    local hum = InvisClone and InvisClone:FindFirstChildOfClass("Humanoid")
+
+    if hum then
+        OriginalCameraSubject = Camera.CameraSubject
+        Camera.CameraSubject = hum
+    end
+end
+
+local function ResetInvisCamera()
+    if OriginalCameraSubject then
+        Camera.CameraSubject = OriginalCameraSubject
+        OriginalCameraSubject = nil
+    end
+end
+
+
+-- local INVIS_SINK = -8          -- người khác thấy bạn lún xuống bao nhiêu stud
+-- local InvisFlip = false
+-- local INVIS_GHOST = 0.5       -- độ mờ trên máy bạn (0 = rõ, 1 = trong suốt hẳn)
+-- local SinkSaved               -- vị trí thật, giữ tạm giữa 2 bước
+
+-- local function DisableInvis()
+--     -- trả người về đúng chỗ nếu đang bị hạ dở
+--     local root = GetRoot()
+--     if SinkSaved and root then root.CFrame = SinkSaved end
+--     SinkSaved = nil
+--     for p, t in pairs(InvisOrig) do
+--         if p.Parent then p.Transparency = t end
+--     end
+--     table.clear(InvisOrig)
+-- end
+
+-- local function EnableInvis()
+--     local root, hum = GetRoot(), GetHum()
+--     return root ~= nil and hum ~= nil
+-- end
+
+-- -- Heartbeat: sau vật lý, trước khi gửi vị trí lên server -> dời thân chính
+-- Track(RunService.Heartbeat:Connect(function()
+--     if not InvisOn then return end
+--     local root = GetRoot()
+--     if not root then return end
+--     SinkSaved = root.CFrame
+--     -- lệch rất nhỏ mỗi frame để server luôn nhận vị trí mới, kể cả khi đứng yên
+--     InvisFlip = not InvisFlip
+--     local Jitter = InvisFlip and 0.01 or -0.01
+--     root.CFrame = SinkSaved * CFrame.new(0, INVIS_OFFSET + Jitter, 0)
+-- end))
+
+-- -- trả người về chỗ thật TRƯỚC khi camera cập nhật -> camera không bị kéo xuống đất
+-- pcall(RunService.UnbindFromRenderStep, RunService, "BBHInvis")
+-- RunService:BindToRenderStep("BBHInvis", Enum.RenderPriority.First.Value, function()
+--     if not SinkSaved then return end
+--     local root = GetRoot()
+--     if root then root.CFrame = SinkSaved end
+--     SinkSaved = nil
+-- end)
+
+-- -- giữ nhân vật mờ trên máy mình để biết đang tàng hình
+-- Track(RunService.Heartbeat:Connect(function()
+--     if not InvisOn then return end
+--     local c = Player.Character
+--     if not c then return end
+--     for _, p in ipairs(c:GetDescendants()) do
+--         if (p:IsA("BasePart") or p:IsA("Decal")) and p.Name ~= "HumanoidRootPart" then
+--             if InvisOrig[p] == nil then InvisOrig[p] = p.Transparency end
+--             if p.Transparency ~= INVIS_GHOST then p.Transparency = INVIS_GHOST end
+--         end
+--     end
+-- end)) 
+
+-- local INVIS_OFFSET = -10      -- khớp slider mặc định 40 (40 - 50 = -10)
+-- local INVIS_GHOST = 0.5       -- độ mờ trên máy bạn
+-- local InvisFlip = false
+-- local SinkSaved, VelSaved     -- vị trí + vận tốc thật, giữ tạm giữa 2 bước
+
+-- local function DisableInvis()
+--     local root = GetRoot()
+--     if root then
+--         if SinkSaved then root.CFrame = SinkSaved end
+--         if VelSaved then root.AssemblyLinearVelocity = VelSaved end
+--     end
+--     SinkSaved, VelSaved = nil, nil
+--     for p, t in pairs(InvisOrig) do
+--         if p.Parent then p.Transparency = t end
+--     end
+--     table.clear(InvisOrig)
+-- end
+
+-- local function EnableInvis()
+--     return GetRoot() ~= nil and GetHum() ~= nil
+-- end
+
+-- -- Heartbeat: sau vật lý, trước khi gửi vị trí lên server -> dời thân chính
+-- Track(RunService.Heartbeat:Connect(function()
+--     if not InvisOn then return end
+--     local root = GetRoot()
+--     if not root then return end
+--     SinkSaved = root.CFrame
+--     VelSaved = root.AssemblyLinearVelocity
+
+--     InvisFlip = not InvisFlip
+--     local Sign = InvisFlip and 1 or -1
+--     root.CFrame = SinkSaved * CFrame.new(0, INVIS_OFFSET + 0.05 * Sign, 0)
+--     -- vận tốc nhỏ để Roblox coi như đang di chuyển -> gửi vị trí ngay cả khi đứng yên
+--     root.AssemblyLinearVelocity = VelSaved + Vector3.new(0, 0.5 * Sign, 0)
+-- end))
+local INVIS_OFFSET = -10      -- khớp slider mặc định 40 (40 - 50 = -10)
+local INVIS_GHOST = 0.5       -- độ mờ trên máy bạn
+local INVIS_PUSH = 2          -- lực đẩy để server nhận vị trí khi đứng yên (vẫn phải di chuyển mới cập nhật thì tăng lên 3-5)
+local InvisFlip = false
+local SinkSaved, VelSaved     -- vị trí + vận tốc thật, giữ tạm giữa 2 bước
+local NudgeUntil = 0          -- sau khi tắt, đẩy thêm 0.5s để server nhận lại vị trí thật
+
+local function DisableInvis()
+    local root = GetRoot()
+    if root then
+        if SinkSaved then root.CFrame = SinkSaved end
+        if VelSaved then root.AssemblyLinearVelocity = VelSaved end
+    end
+    SinkSaved, VelSaved = nil, nil
+    NudgeUntil = os.clock() + 0.5      -- tắt xong thân chính tự trồi lên ngay, không cần di chuyển
+    for p, t in pairs(InvisOrig) do
+        if p.Parent then p.Transparency = t end
+    end
+    table.clear(InvisOrig)
+end
+
+local function EnableInvis()
+    return GetRoot() ~= nil and GetHum() ~= nil
+end
+
+-- Heartbeat: sau vật lý, trước khi gửi vị trí lên server
+Track(RunService.Heartbeat:Connect(function()
+    if not (InvisOn or os.clock() < NudgeUntil) then return end
+    local root = GetRoot()
+    if not root then return end
+    SinkSaved = root.CFrame
+    VelSaved = root.AssemblyLinearVelocity
+
+    InvisFlip = not InvisFlip
+    local Sign = InvisFlip and 1 or -1
+    local Off = InvisOn and INVIS_OFFSET or 0      -- đã tắt thì gửi vị trí thật
+    root.CFrame = SinkSaved * CFrame.new(0, Off + 0.05 * Sign, 0)
+    root.AssemblyLinearVelocity = VelSaved + Vector3.new(0, INVIS_PUSH * Sign, 0)
+end))
+-- trả vị trí + vận tốc thật TRƯỚC camera và trước vật lý
+pcall(RunService.UnbindFromRenderStep, RunService, "BBHInvis")
+RunService:BindToRenderStep("BBHInvis", Enum.RenderPriority.First.Value, function()
+    if not SinkSaved then return end
+    local root = GetRoot()
+    if root then
+        root.CFrame = SinkSaved
+        if VelSaved then root.AssemblyLinearVelocity = VelSaved end
+    end
+    SinkSaved, VelSaved = nil, nil
+end)
+
+-- làm mờ nhân vật: quét 2 lần/giây thay vì mỗi frame (đỡ lag)
+local GhostTimer = 0
+Track(RunService.Heartbeat:Connect(function(dt)
+    if not InvisOn then return end
+    GhostTimer += dt
+    if GhostTimer < 0.5 then return end
+    GhostTimer = 0
+    local c = Player.Character
+    if not c then return end
+    for _, p in ipairs(c:GetDescendants()) do
+        if (p:IsA("BasePart") or p:IsA("Decal")) and p.Name ~= "HumanoidRootPart" then
+            if InvisOrig[p] == nil then InvisOrig[p] = p.Transparency end
+            if p.Transparency ~= INVIS_GHOST then p.Transparency = INVIS_GHOST end
+        end
+    end
+end))
+
+
+-- ===================== GOD MODE (từ file God) =====================
+local function RestoreGod()
+    local h = GetHum()
+    if h then
+        h.MaxHealth = GodMax
+        h.Health = GodMax
+    end
+    for p, v in pairs(TouchOrig) do
+        if p.Parent then p.CanTouch = v end
+    end
+    table.clear(TouchOrig)
+end
+
+-- ===================== LIGHTING =====================
+local function SaveLighting()
+    FbOrig = {
+        Ambient = Lighting.Ambient,
+        OutdoorAmbient = Lighting.OutdoorAmbient,
+        Brightness = Lighting.Brightness,
+        FogEnd = Lighting.FogEnd,
+        GlobalShadows = Lighting.GlobalShadows,
+    }
+end
+
+local function RestoreLighting()
+    if FbOrig then
+        for k, v in pairs(FbOrig) do pcall(function() Lighting[k] = v end) end
+        FbOrig = nil
+    end
+end
+
+
+-- ===================== ESP =====================
+local EspFolder = Instance.new("Folder")
+EspFolder.Name = "BBH_ESP"
+EspFolder.Parent = (gethui and gethui()) or CoreGui
+
+local EspNameMode = 'Display name'    -- 'Display name' | 'Username' | 'Both' | 'Off'
+local EspTracerOn = false
+local EspTracerFrom = 'Bottom'        -- 'Bottom' | 'Center' | 'Top'
+local EspExtra = {}                   -- [player] = { Bill, Name, Dist, Line }
+local HasDrawing = (typeof(Drawing) == 'table' or type(Drawing) == 'table') and Drawing.new ~= nil
+
+local function StyleEsp(h)
+    h.FillColor = EspColor
+    h.OutlineColor = EspColor
+    h.FillTransparency = 0.6
+    h.OutlineTransparency = 0
+    h.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+    h.Enabled = EspOn
+end
+
+local function EspNameText(p)
+    if EspNameMode == 'Display name' then return p.DisplayName end
+    if EspNameMode == 'Username' then return '@' .. p.Name end
+    if EspNameMode == 'Both' then return p.DisplayName .. ' (@' .. p.Name .. ')' end
+    return ''
+end
+
+local function MakeTag(p)
+    local B = Instance.new("BillboardGui")
+    B.Name = p.Name .. "_Tag"
+    B.AlwaysOnTop = true
+    B.Size = UDim2.new(0, 220, 0, 36)
+    B.StudsOffset = Vector3.new(0, 3, 0)
+    B.Enabled = false
+    B.Parent = EspFolder
+
+    local N = Instance.new("TextLabel")
+    N.BackgroundTransparency = 1
+    N.Size = UDim2.new(1, 0, 0.55, 0)
+    N.Font = Enum.Font.GothamBold
+    N.TextSize = 14
+    N.TextStrokeTransparency = 0.4
+    N.TextColor3 = EspColor
+    N.Parent = B
+
+    local D = Instance.new("TextLabel")
+    D.BackgroundTransparency = 1
+    D.Position = UDim2.new(0, 0, 0.55, 0)
+    D.Size = UDim2.new(1, 0, 0.45, 0)
+    D.Font = Enum.Font.Gotham
+    D.TextSize = 12
+    D.TextStrokeTransparency = 0.4
+    D.TextColor3 = EspColor
+    D.Parent = B
+
+    local L
+    if HasDrawing then
+        pcall(function()
+            L = Drawing.new("Line")
+            L.Thickness = 1.5
+            L.Transparency = 1
+            L.Visible = false
+        end)
+    end
+    return { Bill = B, Name = N, Dist = D, Line = L }
+end
+
+local function RemoveEspExtra(p)
+    local E = EspExtra[p]
+    if not E then return end
+    if E.Line then pcall(function() E.Line:Remove() end) end
+    pcall(function() E.Bill:Destroy() end)
+    EspExtra[p] = nil
+end
+
+local function AddEsp(p)
+    if p == Player or EspObjs[p] then return end
+    local h = Instance.new("Highlight")
+    h.Name = p.Name
+    StyleEsp(h)
+    h.Adornee = p.Character
+    h.Parent = EspFolder
+    EspObjs[p] = h
+    EspExtra[p] = MakeTag(p)
+    Track(p.CharacterAdded:Connect(function(c) h.Adornee = c end))
+end
+
+for _, p in ipairs(Players:GetPlayers()) do AddEsp(p) end
+Track(Players.PlayerAdded:Connect(AddEsp))
+Track(Players.PlayerRemoving:Connect(function(p)
+    local h = EspObjs[p]
+    if h then h:Destroy() EspObjs[p] = nil end
+    RemoveEspExtra(p)
+end))
+
+-- cập nhật tên, khoảng cách, tracer mỗi frame
+Track(RunService.RenderStepped:Connect(function()
+    local cam = workspace.CurrentCamera
+    if not cam then return end
+    local myRoot = GetRoot()
+    local vp = cam.ViewportSize
+    local From = (EspTracerFrom == 'Top' and Vector2.new(vp.X / 2, 0))
+        or (EspTracerFrom == 'Center' and Vector2.new(vp.X / 2, vp.Y / 2))
+        or Vector2.new(vp.X / 2, vp.Y)
+
+    for p, E in pairs(EspExtra) do
+        local c = p.Character
+        local root = c and (c:FindFirstChild("HumanoidRootPart") or c.PrimaryPart)
+        local show = EspOn and root ~= nil
+
+        -- tên + khoảng cách
+        E.Bill.Enabled = show
+        if show then
+            E.Bill.Adornee = c:FindFirstChild("Head") or root
+            E.Name.Visible = EspNameMode ~= 'Off'
+            E.Name.Text = EspNameText(p)
+            local Dist = myRoot and math.floor((root.Position - myRoot.Position).Magnitude + 0.5) or 0
+            E.Dist.Text = Dist .. ' studs'
+            E.Name.TextColor3 = EspColor
+            E.Dist.TextColor3 = EspColor
+        end
+
+        -- tracer
+        if E.Line then
+            local Vis = false
+            if show and EspTracerOn then
+                local Pos, OnScreen = cam:WorldToViewportPoint(root.Position)
+                if OnScreen then
+                    E.Line.From = From
+                    E.Line.To = Vector2.new(Pos.X, Pos.Y)
+                    E.Line.Color = EspColor
+                    Vis = true
+                end
+            end
+            E.Line.Visible = Vis
+        end
+    end
+end))
+
+
+-- ===================== VÒNG LẶP CHÍNH =====================
+Track(RunService.Heartbeat:Connect(function(dt)
+    local char = Player.Character
+    local hum = GetHum()
+
+    -- speed / jump / gravity
+    if hum then
+        if SpeedOn and hum.WalkSpeed ~= SpeedVal then hum.WalkSpeed = SpeedVal end
+        if JumpOn and GetJump(hum) ~= JumpVal then SetJump(hum, JumpVal) end
+    end
+    if GravOn and workspace.Gravity ~= GravVal then workspace.Gravity = GravVal end
+
+    -- god mode
+    if GodOn and hum and char then
+        if hum.MaxHealth ~= math.huge then GodMax = hum.MaxHealth end
+        hum.MaxHealth = math.huge
+        hum.Health = math.huge
+        if hum:GetState() == Enum.HumanoidStateType.Dead then
+            hum:ChangeState(Enum.HumanoidStateType.Running)
+        end
+        for _, p in ipairs(char:GetChildren()) do
+            if p:IsA("BasePart") then
+                if TouchOrig[p] == nil then TouchOrig[p] = p.CanTouch end
+                p.CanTouch = false
+            end
+        end
+    end
+
+
+
+
+
+    -- -- night & day (ép giờ)
+    -- if DayOn and DayReady and Lighting.ClockTime ~= 12 then
+    --     Lighting.ClockTime = 12
+    -- end
+
+    -- full bright (game hay reset ánh sáng nên ép liên tục)
+    if FbOn then
+        if Lighting.Ambient ~= FbColor then Lighting.Ambient = FbColor end
+        if Lighting.OutdoorAmbient ~= FbColor then Lighting.OutdoorAmbient = FbColor end
+        if Lighting.Brightness ~= 2 then Lighting.Brightness = 2 end
+        if Lighting.FogEnd ~= 1e6 then Lighting.FogEnd = 1e6 end
+        if Lighting.GlobalShadows then Lighting.GlobalShadows = false end
+    end
+end))
+
+-- -- noclip chạy ở Stepped (trước physics)
+-- Track(RunService.Stepped:Connect(function()
+--     if not NoclipOn then return end
+--     local c = Player.Character
+--     if not c then return end
+--     for _, p in ipairs(c:GetDescendants()) do
+--         if p:IsA("BasePart") then
+--             if NoclipSaved[p] == nil then NoclipSaved[p] = p.CanCollide end
+--             p.CanCollide = false
+--         end
+--     end
+-- end))
+
+-- noclip chạy ở Stepped (trước physics), dùng danh sách part đã lưu sẵn
+local NoclipParts, NoclipChar, NoclipTimer = {}, nil, 0
+
+local function RebuildNoclipParts(c)
+    table.clear(NoclipParts)
+    NoclipChar = c
+    for _, p in ipairs(c:GetDescendants()) do
+        if p:IsA("BasePart") then NoclipParts[#NoclipParts + 1] = p end
+    end
+end
+
+Track(RunService.Stepped:Connect(function(_, dt)
+    if not NoclipOn then return end
+    local c = Player.Character
+    if not c then return end
+    NoclipTimer += dt
+    if c ~= NoclipChar or NoclipTimer >= 1 then      -- respawn hoặc mỗi 1 giây thì quét lại
+        NoclipTimer = 0
+        RebuildNoclipParts(c)
+    end
+    for _, p in ipairs(NoclipParts) do
+        if p.Parent then
+            if NoclipSaved[p] == nil then NoclipSaved[p] = p.CanCollide end
+            if p.CanCollide then p.CanCollide = false end
+        end
+    end
+end))
+
+
+-- night & day: ép giờ ở cuối frame để game không đè lại
+pcall(RunService.UnbindFromRenderStep, RunService, "BBHDay")
+RunService:BindToRenderStep("BBHDay", Enum.RenderPriority.Last.Value, function()
+    if DayOn and Lighting.ClockTime ~= DayTarget then
+        Lighting.ClockTime = DayTarget
+    end
+end)
+
+
+-- ===================== MULTI JUMP =====================
+-- mỗi lần bấm nhảy trên không = nhảy thêm 1 lần, không giới hạn
+local LastJumpReq = 0
+
+Track(UserInputService.JumpRequest:Connect(function()
+    local Now = os.clock()
+    local NewPress = (Now - LastJumpReq) > 0.1      -- giữ phím thì request bắn liên tục, chỉ tính lần bấm mới
+    LastJumpReq = Now
+    if not (InfJumpOn and NewPress) then return end
+
+    local h, root = GetHum(), GetRoot()
+    if not (h and root) or h.Health <= 0 then return end
+    if h.FloorMaterial ~= Enum.Material.Air then return end   -- đứng đất thì để game tự nhảy
+
+    local Vel = h.UseJumpPower and h.JumpPower or math.sqrt(2 * workspace.Gravity * h.JumpHeight)
+    local V = root.AssemblyLinearVelocity
+    root.AssemblyLinearVelocity = Vector3.new(V.X, Vel, V.Z)
+    h:ChangeState(Enum.HumanoidStateType.Jumping)
+end))
+
+
+-- ===================== FLY =====================
+local function StopFly()
+    if FlyBV then pcall(function() FlyBV:Destroy() end) FlyBV = nil end
+    if FlyBG then pcall(function() FlyBG:Destroy() end) FlyBG = nil end
+    local h = GetHum()
+    if h then h.PlatformStand = false end
+end
+
+Track(RunService.Heartbeat:Connect(function()
+    if not FlyOn then return end
+    local root, hum = GetRoot(), GetHum()
+    local cam = workspace.CurrentCamera
+    if not (root and hum and cam) then return end
+
+    -- chết / respawn: bộ đẩy cũ mất theo nhân vật -> tạo lại
+    if FlyBV and FlyBV.Parent ~= root then pcall(function() FlyBV:Destroy() end) FlyBV = nil end
+    if FlyBG and FlyBG.Parent ~= root then pcall(function() FlyBG:Destroy() end) FlyBG = nil end
+    if not FlyBV then
+        FlyBV = Instance.new("BodyVelocity")
+        FlyBV.MaxForce = Vector3.one * 9e9
+        FlyBV.P = 1e5
+        FlyBV.Velocity = Vector3.zero
+        FlyBV.Parent = root
+    end
+    if not FlyBG then
+        FlyBG = Instance.new("BodyGyro")
+        FlyBG.MaxTorque = Vector3.one * 9e9
+        FlyBG.P = 9e4
+        FlyBG.CFrame = root.CFrame
+        FlyBG.Parent = root
+    end
+    hum.PlatformStand = true
+
+    local cf = cam.CFrame
+    local vel = Vector3.zero
+    if not UserInputService:GetFocusedTextBox() then
+        local K = Enum.KeyCode
+        if UserInputService:IsKeyDown(K.W) then vel += cf.LookVector end
+        if UserInputService:IsKeyDown(K.S) then vel -= cf.LookVector end
+        if UserInputService:IsKeyDown(K.D) then vel += cf.RightVector end
+        if UserInputService:IsKeyDown(K.A) then vel -= cf.RightVector end
+        if UserInputService:IsKeyDown(K.Space) then vel += Vector3.yAxis end
+    end
+    if vel == Vector3.zero and hum.MoveDirection.Magnitude > 0 then
+        vel = hum.MoveDirection          -- điện thoại / tay cầm
+    end
+    if vel.Magnitude > 0 then vel = vel.Unit end   -- đi chéo không nhanh hơn đi thẳng
+
+    -- đặt thẳng vận tốc: thả phím là đứng yên ngay, không trôi
+    FlyBV.Velocity = vel * FlySpeed * 45
+    -- người luôn quay theo hướng camera
+    FlyBG.CFrame = cf.Rotation
+end))
+-- ===================== DỌN KHI UNLOAD =====================
+env.MyHubGeneralCleanup = function()
+    pcall(RunService.UnbindFromRenderStep, RunService, "BBHDay")
+    pcall(RunService.UnbindFromRenderStep, RunService, "BBHInvis")
+    SpeedOn, JumpOn, GravOn = false, false, false
+    NoclipOn, FlyOn, GodOn, AudioOn, DayOn, FbOn, EspOn = false, false, false, false, false, false, false
+    DayReady = false
+
+    local h = GetHum()
+    if h then
+        pcall(function() h.WalkSpeed = Defaults.Speed end)
+        pcall(function() SetJump(h, Defaults.Jump) end)
+    end
+    workspace.Gravity = Defaults.Gravity
+
+    RestoreCollide()
+    StopFly()
+    if FlyBV then FlyBV:Destroy() FlyBV = nil end
+    if FlyBG then FlyBG:Destroy() FlyBG = nil end
+    RestoreGod()
+    DisableInvis()
+    RestoreAudio()
+    RestoreLighting()
+    if OrigClock then Lighting.ClockTime = OrigClock end
+    if EspFolder then EspFolder:Destroy() end
+    for p in pairs(EspExtra) do RemoveEspExtra(p) end
+
+end
+
+-- =====================================================================
+-- UI
+-- =====================================================================
+local function BuildLocalTab(Tab)
+    -- ---------- GROUP 1: MOVEMENT VALUES (trái) ----------
+    local MoveGroup = Tab:CreateGroup('Movement', 'Left', false)
+    local ValSec = MoveGroup:CreateSection('Values')
+
+    local SpeedLabel = ValSec:CreateLabel('Current speed: -')
+    local OtherLabel = ValSec:CreateLabel('Jump: -  |  Gravity: -')
+
+    local Sliders = ValSec:CreateSliderGroup('Movement values')
+    local SpeedSlider = Sliders:CreateSlider('Speed', 0, 300, SpeedVal, BLUE, function(v) SpeedVal = v end,
+        { Tooltip = 'Tốc độ chạy (bật Speed override để áp dụng)' })
+    local JumpSlider = Sliders:CreateSlider('Jump', 0, 350, JumpVal, BLUE, function(v) JumpVal = v end,
+        { Tooltip = 'JumpPower / JumpHeight (tùy game)' })
+    local GravSlider = Sliders:CreateSlider('Gravity', 0, 400, GravVal, BLUE, function(v) GravVal = v end,
+        { Tooltip = 'Trọng lực workspace (mặc định thường 196)' })
+
+    local SpeedToggle = ValSec:CreateToggle('Speed override', false, BLUE, 0.25, function(v)
+        SpeedOn = v
+        local h = GetHum()
+        if not v and h then h.WalkSpeed = Defaults.Speed end
+    end)
+    local JumpToggle = ValSec:CreateToggle('Jump override', false, BLUE, 0.25, function(v)
+        JumpOn = v
+        local h = GetHum()
+        if not v and h then SetJump(h, Defaults.Jump) end
+    end)
+    local GravToggle = ValSec:CreateToggle('Gravity override', false, BLUE, 0.25, function(v)
+        GravOn = v
+        if not v then workspace.Gravity = Defaults.Gravity end
+    end)
+
+    ValSec:CreateButton('Reset to default', function()
+        SpeedToggle:Set(false)
+        JumpToggle:Set(false)
+        GravToggle:Set(false)
+        SpeedSlider:Set(R(Defaults.Speed))
+        JumpSlider:Set(R(Defaults.Jump))
+        GravSlider:Set(R(Defaults.Gravity))
+        Library:CreateNotification('Reset', string.format('Speed %.0f | Jump %.1f | Gravity %.1f',
+            Defaults.Speed, Defaults.Jump, Defaults.Gravity), 4)
+    end)
+
+    -- cập nhật label
+    task.spawn(function()
+        while env.MyHubRunId == RunId and CoreGui:FindFirstChild(UIName) do
+            local h, root = GetHum(), GetRoot()
+            local moving = 0
+            if root then
+                local v = root.AssemblyLinearVelocity
+                moving = Vector3.new(v.X, 0, v.Z).Magnitude
+            end
+            pcall(function()
+                SpeedLabel:UpdateLabel(string.format('Current speed: %.0f  |  Moving: %.1f studs/s',
+                    h and h.WalkSpeed or 0, moving))
+                OtherLabel:UpdateLabel(string.format('Jump: %.1f  |  Gravity: %.1f',
+                    h and GetJump(h) or 0, workspace.Gravity))
+            end)
+            task.wait(0.2)
+        end
+    end)
+
+    -- ---------- GROUP 2: ABILITIES (phải) ----------
+    local AbGroup = Tab:CreateGroup('Abilities', 'Right', false)
+
+    local MoveSec = AbGroup:CreateSection('Movement')
+    MoveSec:CreateToggle('Noclip', false, BLUE, 0.25, function(v)
+        NoclipOn = v
+        if v then SnapshotCollide() else RestoreCollide() end
+    end, { Tooltip = 'Đi xuyên tường; tắt thì trả CanCollide về như ban đầu', Keybind = 'N' })
+
+    MoveSec:CreateToggle('Fly', false, BLUE, 0.25, function(v)
+        FlyOn = v
+        if not v then StopFly() end
+    end, { Tooltip = 'W/A/S/D bay theo camera, Space bay lên', Keybind = 'F' })
+
+    MoveSec:CreateSlider('Fly speed', 1, 25, FlySpeed, BLUE, function(v) FlySpeed = v end)
+
+    MoveSec:CreateToggle('Infinite Jump', false, BLUE, 0.25, function(v)
+        InfJumpOn = v
+    end, { Tooltip = 'Nhấn / giữ Space để nhảy liên tục trên không', Keybind = 'J' })
+
+    local AudioSec = AbGroup:CreateSection('Audio')
+    AudioSec:CreateToggle('Global Audio (mute game)', false, BLUE, 0.25, function(v)
+        AudioOn = v
+        if v then
+            for _, s in ipairs(game:GetDescendants()) do
+                if s:IsA("Sound") then MuteSound(s) end
+            end
+        else
+            RestoreAudio()
+        end
+    end, { Tooltip = 'Tắt tiếng toàn bộ âm thanh game, nhạc mp3 của hub vẫn phát' })
+
+    local CharSec = AbGroup:CreateSection('Character')
+
+    local InvisToggle
+    InvisToggle = CharSec:CreateToggle('Invisible', false, BLUE, 0.25, function(v)
+        if InvisBusy then return end
+        if v then
+            InvisBusy = true
+            InvisOn = true
+            local ok = EnableInvis()
+            InvisBusy = false
+            if not ok then
+                InvisOn = false
+                DisableInvis()
+                InvisToggle:Set(false)
+                Library:CreateNotification('Invisible', 'Character is not ready (no torso).', 4)
+            end
+        else
+            InvisOn = false
+            DisableInvis()
+        end
+    end, { Tooltip = 'Tàng hình (ghế vô hình + dịch chuyển)', Keybind = 'Z' })
+    
+    CharSec:CreateSlider('Invisible height (50 = 0)', 0, 100, 40, BLUE, function(v)
+        INVIS_OFFSET = v - 50          -- 0 -> -50 (xuống), 100 -> +50 (lên)
+    end, { Tooltip = 'Dưới 50: chui xuống đất | Trên 50: bay lên trên | 50: đứng đúng chỗ' })
+
+
+
+
+    local GodToggle
+    GodToggle = CharSec:CreateToggle('God Mode', false, BLUE, 0.25, function(v)
+        GodOn = v
+        if not v then RestoreGod() end
+    end, { Tooltip = 'Máu vô hạn + tắt CanTouch (anti damage chạm)' })
+
+    CharSec:CreateButton('Reset character (die)', function()
+        if GodOn then
+            GodToggle:Set(false)
+        end
+        local char, hum = Player.Character, GetHum()
+        if char then pcall(function() char:BreakJoints() end) end
+        if hum then hum.Health = 0 end
+    end)
+
+    CharSec:CreateButton('Sit', function()
+        local h = GetHum()
+        if h then h.Sit = true end
+    end)
+
+    CharSec:CreateButton('Stand up', function()
+        local h = GetHum()
+        if h then
+            h.Sit = false
+            h:ChangeState(Enum.HumanoidStateType.GettingUp)
+        end
+    end)
+
+    -- respawn: dọn trạng thái cũ, lấy lại mặc định
+    Track(Player.CharacterAdded:Connect(function()
+        table.clear(NoclipSaved)
+        table.clear(TouchOrig)
+        table.clear(InvisOrig)
+        if InvisOn then
+            InvisOn = false
+            InvisToggle:Set(false)
+        end
+        task.wait(1)
+        CaptureDefaults()
+    end))
+end
+
+local function BuildVisualTab(Tab)
+    -- ---------- ESP (trái) ----------
+    local PlayersGroup = Tab:CreateGroup('Players', 'Left', false)
+    local EspSec = PlayersGroup:CreateSection('ESP')
+
+    EspSec:CreateToggleColor('ESP players', false, EspColor, 0.25, function(v)
+        EspOn = v
+        for _, h in pairs(EspObjs) do h.Enabled = v end
+    end, function(c)
+        EspColor = c
+        for _, h in pairs(EspObjs) do StyleEsp(h) end
+    end)
+
+    EspSec:CreateDropdown('ESP name', { 'Display name', 'Username', 'Both', 'Off' }, 'Display name', 0.25, function(v)
+        EspNameMode = v
+    end)
+
+    EspSec:CreateDropdown('Tracer', { 'Off', 'On' }, 'Off', 0.25, function(v)
+        EspTracerOn = v == 'On'
+        if EspTracerOn and not HasDrawing then
+            Library:CreateBadNotification('Tracer', 'Executor không hỗ trợ Drawing, không vẽ được line.', 5)
+        end
+    end)
+
+    EspSec:CreateDropdown('Tracer origin', { 'Bottom', 'Center', 'Top' }, 'Bottom', 0.25, function(v)
+        EspTracerFrom = v
+    end)
+
+
+
+    -- ---------- WORLD (phải) ----------
+    local WorldGroup = Tab:CreateGroup('World', 'Right', false)
+    local WorldSec = WorldGroup:CreateSection('Lighting')
+
+    WorldSec:CreateToggle('Night and Day', false, BLUE, 0.25, function(v)
+        if v then
+            OrigClock = OrigClock or Lighting.ClockTime
+            local IsDay = OrigClock >= 6 and OrigClock < 18
+            DayTarget = IsDay and 0 or 12          -- đang ngày -> đêm, đang đêm -> ngày
+            DayOn = true
+            Library:CreateNotification('Night and Day', IsDay and 'Switched to night.' or 'Switched to day.', 3)
+        else
+            DayOn = false
+            if OrigClock then
+                Lighting.ClockTime = OrigClock
+                OrigClock = nil
+            end
+        end
+    end, { Tooltip = 'Bật = đảo ngày <-> đêm, tắt = trả lại giờ gốc' })
+
+    WorldSec:CreateToggleColor('Full Bright', false, FbColor, 0.25, function(v)
+        FbOn = v
+        if v then
+            SaveLighting()
+        else
+            RestoreLighting()
+        end
+    end, function(c)
+        FbColor = c
+    end)
+end
+
+if not IsDoors then
+    local LocalTab = Window:CreateTab(
+        'Local', false, 'rbxassetid://73428880251165',
+        Vector2.new(0, 0), Vector2.new(0, 0)
+    )
+    local VisualTab = Window:CreateTab(
+        'visual', false, 'rbxassetid://95542793921196',
+        Vector2.new(0, 0), Vector2.new(0, 0)
+    )
+    BuildLocalTab(LocalTab)
+    BuildVisualTab(VisualTab)
+end
+-- ===================== HẾT LOCAL + VISUAL =====================
+
+
+
+--=================================
+
+
+
+local General, Exploits, visual, floors
+if IsDoors then
+    General = Window:CreateTab(
+        "Local", false, "rbxassetid://73428880251165",
+        Vector2.new(0, 0), Vector2.new(0, 0)
+    )
+
+    Exploits = Window:CreateTab(
+        'protect', false, 'rbxassetid://7461510428',
+        Vector2.new(0, 0), Vector2.new(0, 0)
+    )
+
+    visual = Window:CreateTab(
+        'esp', false, 'rbxassetid://95542793921196',
+        Vector2.new(0, 0), Vector2.new(0, 0)
+    )
+
+    floors = Window:CreateTab(
+        'floor', false, 'rbxassetid://18870359747',
+        Vector2.new(0, 0), Vector2.new(0, 0)
+    )
+
+   
+end
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+-- =========================================
+-- SETTINGS folder
+-- =========================================
+local LibraryFunctions = Window:CreateTab(
+    'settings', false, 'rbxassetid://131063614268548',
+    Vector2.new(0, 0), Vector2.new(0, 0)
+
+)
+
+
+-- ===== GROUP 1: UI CONTROL =====
+local UIControlGroup = LibraryFunctions:CreateGroup('UI Control', 'Left', false,'rbxassetid://128206730917756')
+
+
+local UISection = UIControlGroup:CreateSection('UI Settings')
+UISection:CreateButton('un load', function()
+    Cleanup()
+    Library:DestroyUI()
+end)
+
+-- ===== AUTO EXECUTE =====
+local SCRIPT_URL = 'DAN_LINK_SCRIPT_CHINH_VAO_DAY'   -- link raw của script chính (vd: https://raw.githubusercontent.com/.../main.lua)
+local AUTOEXEC_FILE = 'BB/autoexecute.txt'
+
+local function ReadAutoExec()
+    if not isfile(AUTOEXEC_FILE) then return false end
+    local Ok, Text = pcall(readfile, AUTOEXEC_FILE)
+    return Ok and tostring(Text):gsub('%s', '') == 'true'
+end
+
+local QueueTp = queue_on_teleport
+    or (syn and syn.queue_on_teleport)
+    or (fluxus and fluxus.queue_on_teleport)
+
+local function QueueAutoExec()
+    if not QueueTp then
+        Library:CreateNotification('Auto Execute', 'Your executor has no queue_on_teleport.', 5)
+        return
+    end
+    -- code này chạy sau khi teleport; nó tự đọc file nên tắt toggle là không chạy nữa
+    QueueTp([[
+        if isfile and isfile('BB/autoexecute.txt') and readfile('BB/autoexecute.txt') == 'true' then
+            loadstring(game:HttpGet(']] .. SCRIPT_URL .. [['))()
+        end
+    ]])
+end
+
+UISection:CreateToggle('Auto Execute', ReadAutoExec(), Color3.fromRGB(0, 125, 255), 0.25, function(Value)
+    pcall(writefile, AUTOEXEC_FILE, Value and 'true' or 'false')
+    if Value then QueueAutoExec() end
+end, { Tooltip = 'Tự chạy lại script khi đổi map / rejoin (không lưu trong config hay theme)' })
+Library:IgnoreConfig('Auto Execute')
+-- ===== HẾT AUTO EXECUTE =====
+
+UISection:CreateKeybind("Minimize / Restore UI", "E", function()
+    Library:ToggleUI()
+end, {
+    Tooltip = "Ẩn / hiện giao diện",
+    Keybind = true
+})
+
+UISection:CreateToggle("Show Keybind Panel", false, Color3.fromRGB(0, 125, 255), 0.25, function(Value)
+    Library:ShowKeybindPanel(Value)
+end, { Tooltip = "keybrind." })
+
+UISection:CreateToggle("Show Search Bar", true, Color3.fromRGB(0, 125, 255), 0.25, function(Value)
+    Library:ShowSearchBar(Value)
+end, { Tooltip = "Ẩn / hiện thanh tìm kiếm phía trên UI" })
+
+UISection:CreateDropdown(
+    'UI Scale',
+    { '30%', '40%', '50%', '60%', '70%', '80%', '90%', '100%' },
+    '100%', 0.25,
+    function(Value)
+        Library:SetScale(tonumber(Value:match('%d+')))
+    end
+)
+
+local ResponseSection = UIControlGroup:CreateSection('Response')
+
+ResponseSection:CreateSlider('Button delay (ms)', 0, 500, 100, Color3.fromRGB(0, 125, 255), function(Value)
+    Library:SetResponse(Value / 1000, nil, nil)
+end)
+
+ResponseSection:CreateSlider('Slider delay (ms)', 0, 500, 50, Color3.fromRGB(0, 125, 255), function(Value)
+    Library:SetResponse(nil, Value / 1000, nil)
+end)
+
+ResponseSection:CreateSlider('Dropdown open delay (ms)', 0, 500, 0, Color3.fromRGB(0, 125, 255), function(Value)
+    Library:SetResponse(nil, nil, Value / 1000)
+end)
+
+local NotifySection = UIControlGroup:CreateSection('Notification')
+
+local NotifyPosDrop = NotifySection:CreateDropdown('Notification position',
+    { 'Bottom (default)', 'Top' },
+    'Bottom (default)', 0.25,
+    function(Value)
+        Library:SetNotifyPosition(Value == 'Top' and 'Top' or 'Bottom')
+    end
+)
+Library:IgnoreConfig('Notification position')
+
+
+-- ===== GROUP 2: CONFIG =====
+local ConfigGroup = LibraryFunctions:CreateGroup('Config', 'Right', false,'rbxassetid://114536672630981')
+
+local ConfigSection = ConfigGroup:CreateSection('Config Manager')
+
+local ConfigNameString = ''
+local ConfigName = ConfigSection:CreateTextbox('Config Name', 'Input', function(Value)
+    ConfigNameString = Value
+end)
+
+local SaveConfigButton = ConfigSection:CreateButton('Save Config', function()
+    Library:SaveConfig(ConfigNameString)
+end)
+
+local SelectedConfig = ''
+local ConfigsDropdown = ConfigSection:CreateDropdown('Configs', Library:GetConfigs(), nil, 0.25, function(Value)
+    SelectedConfig = Value
+end)
+
+Library:IgnoreConfig('Configs')
+Library:IgnoreConfig('Import: paste config')
+Library:IgnoreConfig('Import: paste theme')
+
+local function ResetConfigDropdown()
+    SelectedConfig = ''
+    ConfigsDropdown:UpdateDropdown(Library:GetConfigs())
+    ConfigsDropdown:Reset()
+end
+
+ConfigSection:CreateButton('Delete Config', function()
+    Library:DeleteConfig(SelectedConfig)
+end)
+
+ConfigSection:CreateButton('Load Config', function()
+    Library:LoadConfig(SelectedConfig)
+end)
+
+ConfigSection:CreateButton('Overwrite Selected Config', function()
+    if SelectedConfig == '' then
+        Library:CreateNotification('Overwrite Config', 'Please select a config from the dropdown first.', 4)
+        return
+    end
+
+    Library:SaveConfig(SelectedConfig)
+end)
+
+ConfigSection:CreateButton('Refresh', function()
+    ResetConfigDropdown()
+end)
+
+local AutoConfigLabel = ConfigSection:CreateLabel('Auto load config: None')
+local function RefreshAutoConfigLabel()
+    AutoConfigLabel:UpdateLabel('Auto load config ['..CurrentGame..']: '..(Library:GetAutoLoadConfig() or 'None'))
+end
+RefreshAutoConfigLabel()
+
+ConfigSection:CreateButton('Auto Load Selected Config', function()
+    if Library:SetAutoLoadConfig(SelectedConfig) then RefreshAutoConfigLabel() end
+end)
+
+ConfigSection:CreateButton('Un Auto Load Config', function()
+    Library:ClearAutoLoadConfig()
+    RefreshAutoConfigLabel()
+end)
+
+ConfigSection:CreateButton('Export Config (copy)', function()
+    Library:ExportConfig(SelectedConfig)
+end)
+
+local ImportJson = ''
+local ImportBox = ConfigSection:CreateTextArea('Import: paste config', 'Paste JSON here', function(Value)
+    ImportJson = Value
+end, 90)
+
+ConfigSection:CreateButton('Import Config', function()
+    Library:ImportConfig(ImportBox:Get(), ConfigNameString)
+end)
+
+
+-- ===== GROUP 3: THEMES =====
+Library:SetConfigScope(false)        -- THÊM: từ đây các nút KHÔNG lưu vào config
+
+local ThemesGroup = LibraryFunctions:CreateGroup('Themes', 'Left', false,'rbxassetid://6953987987' )
+local SyncColorPickers      -- khai báo trước, định nghĩa ở phần Custom Colors bên dưới
+-- Background
+local DEFAULT_BG_ID = "72272986499594"
+local PendingBgId = ""
+
+local BgSection = ThemesGroup:CreateSection('Background')
+
+-- BgSection:CreateTextbox('Image ID', 'Enter ID', function(Value)
+--     PendingBgId = Value:match("%d+") or ""
+-- end, {
+--     Save = true,
+--     Tooltip = "ID ảnh nền, được lưu theo config"
+-- })
+local BgIdBox = BgSection:CreateTextbox('Image ID', 'Enter ID', function(Value)
+    PendingBgId = Value:match("%d+") or ""
+end, {
+    Save = true,
+    Tooltip = "ID ảnh nền, được lưu theo theme (My Themes)"
+})
+
+
+BgSection:CreateButton('Apply Background', function()
+    if PendingBgId == "" then
+        Library:CreateNotification('Background', 'Please enter a valid image ID first.', 4)
+        return
+    end
+
+    local Id = PendingBgId
+
+    Library:CreatePrompt('TwoButton', 'Change Background', 'Apply image ID ' .. Id .. ' as the background?', {
+        'No',
+        function() end,
+        'Ok',
+        function()
+            Library:SetBackground(Id)
+        end
+    })
+end)
+
+BgSection:CreateButton('Remove Background', function()
+    Library:RemoveBackground()
+end)
+
+BgSection:CreateDropdown(
+    'Background mode',
+    { 'Fill (cropped)', 'Full image', 'Stretch to window' },
+    'Stretch to window', 0.25,
+    function(Value)
+        local Modes = {
+            ['Fill (cropped)'] = 'Crop',
+            ['Full image'] = 'Fit',
+            ['Stretch to window'] = 'Stretch',
+        }
+
+        Library:SetBackgroundMode(Modes[Value] or 'Crop')
+    end
+)
+
+BgSection:CreateSlider('Background size ', 95, 200, 100, Color3.fromRGB(0, 125, 255), function(Value)
+    Library:SetBackgroundSize(Value)
+end)
+
+
+-- Transparency
+local TransparencySection = ThemesGroup:CreateSection('Transparency')
+
+local TransparencySlider = TransparencySection:CreateSlider('Transparency', 0, 100, 35, Color3.fromRGB(0, 125, 255), function(Value)
+    Library:SetTransparency(Value / 100, true)
+end)
+
+TransparencySection:CreateSlider('Search bar transparency', 0, 95, 35, Color3.fromRGB(0, 125, 255), function(Value)
+    Library:SetPanelTransparency('SearchBar', Value / 100)
+end)
+
+TransparencySection:CreateSlider('Keybind panel transparency', 0, 95, 35, Color3.fromRGB(0, 125, 255), function(Value)
+    Library:SetPanelTransparency('KeybindPanel', Value / 100)
+end)
+
+-- Nền của group
+local GroupBgSection = ThemesGroup:CreateSection('Group Background')
+
+GroupBgSection:CreateSlider('Group bg transparency', 0, 95, 35, Color3.fromRGB(0, 125, 255), function(Value)
+    Library:SetGroupTransparency(Value / 100)
+end, nil)
+
+local GroupColorInit = true
+GroupBgSection:CreateColorpicker('Group bg color', Color3.fromRGB(17, 17, 17), 0.25, function(Color)
+    if GroupColorInit then return end      -- bỏ lần gọi tự động lúc tạo, giữ màu theo theme
+    Library:SetGroupColor(Color)
+end, {true})
+GroupColorInit = false
+
+GroupBgSection:CreateButton('Reset group color (follow theme)', function()
+    Library:ResetGroupColor()
+end)
+-- Màu ô nhập
+local InputSection = ThemesGroup:CreateSection('Input Boxes')
+
+local InputColorInit = true
+InputSection:CreateColorpicker('Input box color', Color3.fromRGB(50, 50, 50), 0.25, function(Color)
+    if InputColorInit then return end      -- bỏ lần gọi tự động lúc tạo
+    Library:SetInputColor(Color)
+end, {true})
+InputColorInit = false
+
+InputSection:CreateButton('Reset input color (follow theme)', function()
+    Library:ResetInputColor()
+end)
+-- Theme selector / Import / Export
+local ThemesSection = ThemesGroup:CreateSection('Theme Manager')
+
+-- local ThemesDropdown = ThemesSection:CreateDropdown('Themes', Library:GetThemes(), nil, 0.25, function(Value)
+--     Library:ChangeTheme(Value)
+-- end)
+local ThemesDropdown = ThemesSection:CreateDropdown('Themes', Library:GetThemes(), nil, 0.25, function(Value)
+    Library:ChangeTheme(Value)
+    if SyncColorPickers then SyncColorPickers() end
+end)
+
+ThemesSection:CreateButton('Export Theme (copy)', function()
+    Library:ExportTheme()
+end)
+
+local ThemeImportBox = ThemesSection:CreateTextArea('Import: paste theme', 'Paste theme JSON here', function() end, 70)
+
+-- ThemesSection:CreateButton('Import Theme', function()
+--     Library:ImportTheme(ThemeImportBox:Get())
+-- end)
+
+ThemesSection:CreateButton('Import Theme', function()
+    Library:ImportTheme(ThemeImportBox:Get())
+    if SyncColorPickers then SyncColorPickers() end
+end)
+-- My Themes (lưu theme riêng vào hello/my themes)
+local MyThemesSection = ThemesGroup:CreateSection('My Themes')
+
+local ThemeNameString = ''
+MyThemesSection:CreateTextbox('Theme Name', 'Input', function(Value)
+    ThemeNameString = Value
+end)
+
+MyThemesSection:CreateButton('Save Theme', function()
+    Library:SaveTheme(ThemeNameString)
+end)
+
+local SelectedTheme = ''
+local MyThemesDropdown = MyThemesSection:CreateDropdown('My Themes', Library:GetMyThemes(), nil, 0.25, function(Value)
+    SelectedTheme = Value
+end)
+Library:IgnoreConfig('My Themes')
+
+local function ResetMyThemesDropdown()
+    SelectedTheme = ''
+    MyThemesDropdown:UpdateDropdown(Library:GetMyThemes())
+    MyThemesDropdown:Reset()
+end
+
+MyThemesSection:CreateButton('Load Selected Theme', function()
+    Library:LoadTheme(SelectedTheme)
+end)
+
+MyThemesSection:CreateButton('Overwrite Selected Theme', function()
+    if SelectedTheme == '' then
+        Library:CreateNotification('Overwrite Theme', 'Please select a theme from the list first.', 4)
+        return
+    end
+    Library:SaveTheme(SelectedTheme)
+end)
+
+MyThemesSection:CreateButton('Delete Selected Theme', function()
+    Library:DeleteTheme(SelectedTheme)
+end)
+
+MyThemesSection:CreateButton('Refresh', function()
+    ResetMyThemesDropdown()
+end)
+
+
+local AutoThemeLabel = MyThemesSection:CreateLabel('Auto load theme: None')
+local function RefreshAutoThemeLabel()
+    AutoThemeLabel:UpdateLabel('Auto load theme: '..(Library:GetAutoLoadTheme() or 'None'))
+end
+RefreshAutoThemeLabel()
+
+MyThemesSection:CreateButton('Auto Load Selected Theme', function()
+    if Library:SetAutoLoadTheme(SelectedTheme) then RefreshAutoThemeLabel() end
+end)
+
+MyThemesSection:CreateButton('Un Auto Load Theme', function()
+    Library:ClearAutoLoadTheme()
+    RefreshAutoThemeLabel()
+end)
+
+Library:OnThemesChanged(ResetMyThemesDropdown)
+
+-- Custom colors
+-- local ColorSection = ThemesGroup:CreateSection('Custom Colors')
+
+-- for Index, CurrentColor in next, Library:ReturnTheme() do
+--     ColorSection:CreateColorpicker(Index, CurrentColor, 0.25, function(Color)
+--         Library:ChangeColor(Index, Color)
+--     end, {true})
+-- end
+
+local ColorSection = ThemesGroup:CreateSection('Custom Colors')
+
+local ColorPickers = {}
+local SyncingColors = false     -- đang đồng bộ thì không ghi ngược lại vào theme
+
+for Index, CurrentColor in next, Library:ReturnTheme() do
+    ColorPickers[Index] = ColorSection:CreateColorpicker(Index, CurrentColor, 0.25, function(Color)
+        if SyncingColors then return end
+        Library:ChangeColor(Index, Color)
+    end, {true})
+end
+
+-- cập nhật 12 ô màu cho khớp theme hiện tại
+SyncColorPickers = function()
+    SyncingColors = true
+    for Index, Color in next, Library:ReturnTheme() do
+        local P = ColorPickers[Index]
+        if P then pcall(P.Set, P, Color) end
+    end
+    SyncingColors = false
+end
+Library:SetConfigScope(true)         -- THÊM: sau vòng `for ... Custom Colors ... end`
+-- ===== GROUP 4: UI TEST =====
+local UITestGroup = LibraryFunctions:CreateGroup('UI Test', 'Right', false,'rbxassetid://117220391583627')
+
+local UIFunctions = UITestGroup:CreateSection('UI Functions')
+
+
+
+UIFunctions:CreateTextbox('Notification', 'Text', function(Value)
+    Library:CreateNotification('Notification', Value, 5)
+end)
+
+UIFunctions:CreateButton('Test notification', function()
+    Library:CreateNotification('Test', 'This is a test notification.', 4)
+end)
+
+UIFunctions:CreateButton('Test notification (image)', function()
+    Library:CreateNotification('Test', 'Notification with an image.', 4, 'rbxassetid://100698867542221')
+end)
+UIFunctions:CreateButton('Test bad notification', function()
+    Library:CreateBadNotification('Warning', 'This is a bad event notification.', 4)
+end)
+
+-- Các nút test Prompt cũ có thể thêm lại ở đây nếu cần
+-- UIFunctions:CreateButton('Create Text Prompt', function()
+--     Library:CreatePrompt('Text', 'Prompt Title', 'Prompt Text', 'Alright')
+-- end)
+
+-- UIFunctions:CreateButton('Create One Button Prompt', function()
+--     Library:CreatePrompt('OneButton', 'Prompt Title', 'Prompt Text', {
+--         'Alright',
+--         function()
+--             print('Prompt Button Pressed')
+--         end
+--     })
+-- end)
+
+-- UIFunctions:CreateButton('Create Two Button Prompt', function()
+--     Library:CreatePrompt('TwoButton', 'Prompt Title', 'Prompt Text', {
+--         'Button 1',
+--         function()
+--             print('Button 1')
+--         end,
+--         'Button 2',
+--         function()
+--             print('Button 2')
+--         end
+--     })
+-- end)
+
+-- ===== GROUP 5: SOUND =====
+local SoundGroup = LibraryFunctions:CreateGroup('Sound', 'Right', false, 'rbxassetid://94504336158014')
+
+local function SfxChoices(Kind)
+    local L = { 'None' }
+    for _, V in ipairs(Library:GetBuiltInSfx(Kind)) do L[#L + 1] = V end
+    return L
+end
+
+-- Startup: sound có sẵn + file nhạc trong BB/music
+-- local function StartupChoices()
+--     local L = SfxChoices()
+--     for _, F in ipairs(Library:GetMusicFiles()) do L[#L + 1] = '[file] '..F end
+--     return L
+-- end
+
+-- ---- Hiệu ứng ----
+local SfxSection = SoundGroup:CreateSection('Sound Effects')
+
+-- local SliderSfxDrop = SfxSection:CreateDropdown('Slider sound', SfxChoices(), nil, 0.25, function(Value)
+--     Library:SetSfx('Slider', Value)
+-- end)
+
+-- local ClickSfxDrop = SfxSection:CreateDropdown('Button / Toggle sound', SfxChoices(), nil, 0.25, function(Value)
+--     Library:SetSfx('Click', Value)
+-- end)
+--=========================
+local SliderSfxDrop = SfxSection:CreateDropdown('Slider sound', SfxChoices('Slider'), nil, 0.25, function(Value)
+    Library:SetSfx('Slider', Value)
+end)
+-- có slider sound nhung ko thch dung :))
+--========================
+
+
+
+local ClickSfxDrop = SfxSection:CreateDropdown('Button / Toggle sound', SfxChoices('Click'), nil, 0.25, function(Value)
+    Library:SetSfx('Click', Value)
+end)
+
+local SfxVolSlider = SfxSection:CreateSlider('Effect volume', 0, 100, 50, Color3.fromRGB(0, 125, 255), function(Value)
+    Library:SetSfxVolume(Value / 50)      -- 50 = âm lượng gốc
+end)
+
+local NotifySoundDrop = SfxSection:CreateDropdown('Notification sound', SfxChoices('Notify'), 'Default', 0.25, function(Value)
+    Library:SetSfx('Notify', Value)
+end)
+
+local NotifyVolSlider = SfxSection:CreateSlider('Notification volume', 0, 100, 50, Color3.fromRGB(0, 125, 255), function(Value)
+    Library:SetNotifyVolume(Value / 50)
+end)
+
+Library:IgnoreConfig('Slider sound')
+Library:IgnoreConfig('Button / Toggle sound')
+Library:IgnoreConfig('Effect volume')
+Library:IgnoreConfig('Notification sound')
+Library:IgnoreConfig('Notification volume')
+Library:IgnoreConfig('Notification position')
+Library:IgnoreConfig('Play volume')
+
+-- ---- Trình phát ----
+local PlayerSection = SoundGroup:CreateSection('Sound Player')
+
+local SoundIdBox = PlayerSection:CreateTextbox('Sound ID', 'Enter ID', function() end, { Save = true })
+local SoundNameBox = PlayerSection:CreateTextbox('Sound name', 'Optional', function() end, { Save = true })
+Library:IgnoreConfig('Sound ID')
+Library:IgnoreConfig('Sound name')
+
+PlayerSection:CreateSlider('Play volume', 0, 100, 50, Color3.fromRGB(0, 125, 255), function(Value)
+    Library:SetPreviewVolume(Value / 50)
+end)
+
+PlayerSection:CreateButton('Play', function()
+    Library:PlaySound(SoundIdBox:Get())
+end)
+
+PlayerSection:CreateButton('Stop', function()
+    Library:StopSound()
+end)
+
+PlayerSection:CreateButton('Save Sound', function()
+    Library:AddSound(SoundIdBox:Get(), SoundNameBox:Get())
+end)
+-- ---- Thư mục nhạc (BB/music, mp3 / ogg) ----
+-- local MusicSection = SoundGroup:CreateSection('Music Files')
+
+-- local SelectedMusic = ''
+-- local MusicDrop = MusicSection:CreateDropdown('Music files', Library:GetMusicFiles(), nil, 0.25, function(Value)
+--     SelectedMusic = Value
+-- end)
+-- Library:IgnoreConfig('Music files')
+
+-- MusicSection:CreateButton('Play Music File', function()
+--     Library:PlayMusicFile(SelectedMusic)
+-- end)
+
+-- MusicSection:CreateButton('Stop Music', function()
+--     Library:StopSound()
+-- end)
+
+-- local function RefreshMusic()
+--     task.spawn(function()
+--         MusicDrop:UpdateDropdown(Library:GetMusicFiles())
+--         MusicDrop:Reset()
+--         SelectedMusic = ''
+--         --StartupSfxDrop:UpdateDropdown(StartupChoices())
+--     end)
+-- end
+
+-- MusicSection:CreateButton('Refresh Music List', function()
+--     RefreshMusic()
+-- end)
+
+-- MusicSection:CreateButton('Delete Selected File', function()
+--     if SelectedMusic == '' then
+--         Library:CreateNotification('Music', 'Please select a music file first.', 4)
+--         return
+--     end
+--     local Target = SelectedMusic
+--     Library:CreatePrompt('TwoButton', 'Delete Music', 'Delete this file from BB/music?', {
+--         'No',
+--         function() end,
+--         'Yes',
+--         function()
+--             Library:DeleteMusicFile(Target)
+--             RefreshMusic()
+--         end
+--     })
+-- end)
+local MusicSection = SoundGroup:CreateSection('Music Files')
+
+local SelectedMusic = ''
+local MusicDrop = MusicSection:CreateDropdown('Music files', Library:GetMusicFiles(), nil, 0.25, function(Value)
+    SelectedMusic = Value
+    Library:MusicSelect(Value)
+end)
+Library:IgnoreConfig('Music files')
+
+MusicSection:CreateMusicPlayer('Music Player')
+
+local function RefreshMusic()
+    task.spawn(function()
+        MusicDrop:UpdateDropdown(Library:GetMusicFiles())
+        MusicDrop:Reset()
+        SelectedMusic = ''
+    end)
+end
+
+-- bấm vào tên bài trên thanh nhạc thì làm mới danh sách (không reset lựa chọn)
+Library:OnMusicListChanged(function()
+    task.spawn(function()
+        MusicDrop:UpdateDropdown(Library:GetMusicFiles())
+    end)
+end)
+
+MusicSection:CreateButton('Delete Selected File', function()
+    if SelectedMusic == '' then
+        Library:CreateNotification('Music', 'Please select a music file first.', 4)
+        return
+    end
+    local Target = SelectedMusic
+    Library:CreatePrompt('TwoButton', 'Delete Music', 'Delete this file from BB/music?', {
+        'No',
+        function() end,
+        'Yes',
+        function()
+            Library:DeleteMusicFile(Target)
+            RefreshMusic()
+        end
+    })
+end)
+
+-- ---- Danh sách đã lưu ----
+local SavedSection = SoundGroup:CreateSection('Saved Sounds')
+
+local SelectedSound = ''
+local SavedDrop = SavedSection:CreateDropdown('Saved list', Library:GetSavedSounds(), nil, 0.25, function(Value)
+    SelectedSound = Value
+    local Id = Library:GetSoundId(Value)
+    if Id then SoundIdBox:Set(Id) end      -- chọn xong tự điền ID vào ô nhập để bấm Play
+end)
+Library:IgnoreConfig('Saved list')
+
+SavedSection:CreateButton('Delete Selected Sound', function()
+    if SelectedSound == '' then
+        Library:CreateNotification('Sound', 'Please select a saved sound first.', 4)
+        return
+    end
+    local Target = SelectedSound
+    Library:CreatePrompt('TwoButton', 'Delete Sound', 'Delete this sound from your list?', {
+        'No',
+        function() end,
+        'Yes',
+        function() Library:RemoveSound(Target) end
+    })
+end)
+
+-- khi danh sách đổi (lưu / xóa) thì cập nhật cả 4 dropdown
+-- khi danh sách ID đã lưu đổi thì chỉ cập nhật Saved list
+Library:OnSoundsChanged(function()
+    task.spawn(function()
+        SavedDrop:UpdateDropdown(Library:GetSavedSounds())
+        SavedDrop:Reset()
+        SelectedSound = ''
+    end)
+end)
+
+Library:OnConfigsChanged(ResetConfigDropdown)
+
+
+Library:OnThemeLoaded(function(Data)
+    if SyncColorPickers then SyncColorPickers() end      -- THÊM dòng này
+    if type(Data.Bg) == 'table' then
+        local Id = tostring(Data.Bg.Id or '')
+        PendingBgId = Id
+        BgIdBox:Set(Id)
+    end
+    if type(Data.Notify) == 'table' then
+        NotifyPosDrop:Set(Data.Notify.Position == 'Top' and 'Top' or 'Bottom (default)')
+        if Data.Notify.Sound then NotifySoundDrop:Set(Data.Notify.Sound) end
+        if tonumber(Data.Notify.Volume) then
+            NotifyVolSlider:Set(math.floor(Data.Notify.Volume * 50 + 0.5))
+        end
+    end
+    if type(Data.Sfx) == 'table' then
+        if Data.Sfx.Slider then SliderSfxDrop:Set(Data.Sfx.Slider) end
+        if Data.Sfx.Click then ClickSfxDrop:Set(Data.Sfx.Click) end
+        if tonumber(Data.Sfx.Volume) then
+            SfxVolSlider:Set(math.floor(Data.Sfx.Volume * 50 + 0.5))
+        end
+    end
+end)
+
+Library:SetBackground(DEFAULT_BG_ID, 0.35)
+Library:RunAutoLoad()
+Library:PlayStartup('131661992591924', 100)   -- tên file trong BB/music, hoặc ID số, 1 = âm lượng
+
+local LoadTime = tick() - LoadStart
+Library:CreateNotification('BBH loaded', string.format('Loaded in %.2f seconds', LoadTime), 5)
