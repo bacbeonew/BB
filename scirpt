@@ -283,6 +283,15 @@ local TESTS = {
     { 'cloneref',             { 'cloneref' } },
     { 'hookmetamethod',       { 'hookmetamethod' } },
     { 'fireproximityprompt',  { 'fireproximityprompt' } },
+    { 'Drawing (tracer)',     { 'Drawing.new' } },
+    { 'gethui',               { 'gethui' } },
+    { 'request / http',       { 'request', 'http_request', 'syn.request', 'http.request' } },
+    { 'setfpscap',            { 'setfpscap' } },
+    { 'firetouchinterest',    { 'firetouchinterest' } },
+    { 'fireclickdetector',    { 'fireclickdetector' } },
+    { 'hookfunction',         { 'hookfunction' } },
+    { 'getrawmetatable',      { 'getrawmetatable' } },
+
 }
 
 local function ResolvePath(Path)
@@ -946,7 +955,11 @@ local INVIS_GHOST = 0.5       -- độ mờ trên máy bạn
 local INVIS_PUSH = 2          -- lực đẩy để server nhận vị trí khi đứng yên (vẫn phải di chuyển mới cập nhật thì tăng lên 3-5)
 local InvisFlip = false
 local SinkSaved, VelSaved     -- vị trí + vận tốc thật, giữ tạm giữa 2 bước
-local NudgeUntil = 0          -- sau khi tắt, đẩy thêm 0.5s để server nhận lại vị trí thật
+local NudgeUntil = 0          -- sau khi tắt, vẫn chạy thêm 0.5s để server nhận lại vị trí thật
+local KickUntil = 0           -- khoảng thời gian tự "nhích" nhân vật để server cập nhật ngay
+local function KickInvis(t) KickUntil = os.clock() + (t or 0.35) end
+
+
 
 local function DisableInvis()
     local root = GetRoot()
@@ -955,7 +968,8 @@ local function DisableInvis()
         if VelSaved then root.AssemblyLinearVelocity = VelSaved end
     end
     SinkSaved, VelSaved = nil, nil
-    NudgeUntil = os.clock() + 0.5      -- tắt xong thân chính tự trồi lên ngay, không cần di chuyển
+    NudgeUntil = os.clock() + 0.5
+    KickInvis(0.4)                     -- tắt xong thân chính trồi lên ngay
     for p, t in pairs(InvisOrig) do
         if p.Parent then p.Transparency = t end
     end
@@ -963,7 +977,9 @@ local function DisableInvis()
 end
 
 local function EnableInvis()
-    return GetRoot() ~= nil and GetHum() ~= nil
+    if not (GetRoot() and GetHum()) then return false end
+    KickInvis()                        -- bật xong thân chính lún / lên ngay
+    return true
 end
 
 -- Heartbeat: sau vật lý, trước khi gửi vị trí lên server
@@ -986,7 +1002,12 @@ RunService:BindToRenderStep("BBHInvis", Enum.RenderPriority.First.Value, functio
     if not SinkSaved then return end
     local root = GetRoot()
     if root then
-        root.CFrame = SinkSaved
+        local Cf = SinkSaved
+        if os.clock() < KickUntil then
+            -- nhích qua lại 0.08 stud mỗi frame = giống người dùng vừa đi 1 bước
+            Cf = Cf * CFrame.new(InvisFlip and 0.08 or -0.08, 0, 0)
+        end
+        root.CFrame = Cf
         if VelSaved then root.AssemblyLinearVelocity = VelSaved end
     end
     SinkSaved, VelSaved = nil, nil
@@ -1192,8 +1213,8 @@ Track(RunService.Heartbeat:Connect(function(dt)
         if SpeedOn and hum.WalkSpeed ~= SpeedVal then hum.WalkSpeed = SpeedVal end
         if JumpOn and GetJump(hum) ~= JumpVal then SetJump(hum, JumpVal) end
     end
-    if GravOn and workspace.Gravity ~= GravVal then workspace.Gravity = GravVal end
-
+    --if GravOn and workspace.Gravity ~= GravVal then workspace.Gravity = GravVal end
+    if GravOn and not SwimOn and workspace.Gravity ~= GravVal then workspace.Gravity = GravVal end
     -- god mode
     if GodOn and hum and char then
         if hum.MaxHealth ~= math.huge then GodMax = hum.MaxHealth end
@@ -1354,13 +1375,935 @@ Track(RunService.Heartbeat:Connect(function()
     -- người luôn quay theo hướng camera
     FlyBG.CFrame = cf.Rotation
 end))
+
+
+
+-- ===================== CAMERA: FOV + ZOOM =====================
+local FovOn = false
+local FovDefault = (workspace.CurrentCamera and workspace.CurrentCamera.FieldOfView) or 70
+local FovVal = R(FovDefault)
+local ZoomDefault = Player.CameraMaxZoomDistance      -- giá trị zoom tối đa mà game đang đặt
+local ZoomVal = ZoomDefault
+
+pcall(RunService.UnbindFromRenderStep, RunService, "BBHFov")
+RunService:BindToRenderStep("BBHFov", Enum.RenderPriority.Last.Value, function()
+    local cam = workspace.CurrentCamera
+    if FovOn and cam and cam.FieldOfView ~= FovVal then cam.FieldOfView = FovVal end
+    -- game hay đặt lại zoom nên ép lại nếu đang nới rộng
+    if ZoomVal > ZoomDefault and Player.CameraMaxZoomDistance ~= ZoomVal then
+        Player.CameraMaxZoomDistance = ZoomVal
+    end
+end)
+
+
+local BuildAnimationTab, StopEmote, ResetAnimations, AnimSpeedOn
+;(function()
+
+-- ===================== ANIMATION (R15) =====================
+local ANIM_URL = 'http://www.roblox.com/asset/?id='
+
+-- local Animations = {
+--     Stylish  = {Idle=616136790, Idle2=616138447, Idle3=886888594, Walk=616146177, Run=616140816, Jump=616139451, Climb=616133594, Fall=616134815, Swim=616143378, SwimIdle=616144772, Weight=9, Weight2=1},
+--     Zombie   = {Idle=616158929, Idle2=616160636, Idle3=885545458, Walk=616168032, Run=616163682, Jump=616161997, Climb=616156119, Fall=616157476, Swim=616165109, SwimIdle=616166655, Weight=9, Weight2=1},
+--     Robot    = {Idle=616088211, Idle2=616089559, Idle3=885531463, Walk=616095330, Run=616091570, Jump=616090535, Climb=616086039, Fall=616087089, Swim=616092998, SwimIdle=616094091, Weight=9, Weight2=1},
+--     Ninja    = {Idle=656117400, Idle2=656118341, Idle3=886742569, Walk=656121766, Run=656118852, Jump=656117878, Climb=656114359, Fall=656115606, Swim=656119721, SwimIdle=656121397, Weight=9, Weight2=1},
+--     -- >>> dán toàn bộ bảng Animations của script Eazvy vào đây <<<
+-- }
+
+-- local Emotes = {
+--     ['Fashion'] = 3333331310,
+--     ['Floss Dance'] = 5917459365,
+--     ['Hero Landing'] = 5104344710,
+--     ['Zombie'] = 4210116953,
+--     -- >>> dán toàn bộ bảng Emotes của script Eazvy vào đây <<<
+-- }
+-- ===== ANIMATION PACKS (R15) =====
+local function P(a,b,c,d,e,f,g,h,i,j)
+    return {Idle=a,Idle2=b,Idle3=c,Walk=d,Run=e,Jump=f,Climb=g,Fall=h,Swim=i,SwimIdle=j,Weight=9,Weight2=1}
+end
+
+local Animations = {
+    Stylish = P(616136790,616138447,886888594,616146177,616140816,616139451,616133594,616134815,616143378,616144772),
+    Zombie = P(616158929,616160636,885545458,616168032,616163682,616161997,616156119,616157476,616165109,616166655),
+    Robot = P(616088211,616089559,885531463,616095330,616091570,616090535,616086039,616087089,616092998,616094091),
+    Toy = P(782841498,782845736,980952228,782843345,782842708,782847020,782843869,782846423,782844582,782845186),
+    Cartoony = P(742637544,742638445,885477856,742640026,742638842,742637942,742636889,742637151,742639220,742639812),
+    Superhero = P(616111295,616113536,885535855,616122287,616117076,616115533,616104706,616108001,616119360,616120861),
+    Mage = P(707742142,707855907,885508740,707897309,707861613,707853694,707826056,707829716,707876443,707894699),
+    Levitation = P(616006778,616008087,886862142,616013216,616010382,616008936,616003713,616005863,616011509,616012453),
+    Vampire = P(1083445855,1083450166,1088037547,1083473930,1083462077,1083455352,1083439238,1083443587,1083464683,1083467779),
+    Elder = P(845397899,845400520,901160519,845403856,845386501,845398858,845392038,845396048,845401742,845403127),
+    Werewolf = P(1083195517,1083214717,1099492820,1083178339,1083216690,1083218792,1083182000,1083189019,1083222527,1083225406),
+    Knight = P(657595757,657568135,885499184,657552124,657564596,658409194,658360781,657600338,657560551,657557095),
+    Bold = P(16738333868,16738334710,16738335517,16738340646,16738337225,16738336650,16738332169,16738333171,16738339158,16738339817),
+    Astronaut = P(891621366,891633237,1047759695,891667138,891636393,891627522,891609353,891617961,891639666,891663592),
+    Bubbly = P(910004836,910009958,1018536639,910034870,910025107,910016857,909997997,910001910,910028158,910030921),
+    Pirate = P(750781874,750782770,885515365,750785693,750783738,750782230,750779899,750780242,750784579,750785176),
+    Rthro = P(2510196951,2510197257,3711062489,2510202577,2510198475,2510197830,2510192778,2510195892,2510199791,2510201162),
+    Ninja = P(656117400,656118341,886742569,656121766,656118852,656117878,656114359,656115606,656119721,656121397),
+    Oldschool = P(5319828216,5319831086,5392107832,5319847204,5319844329,5319841935,5319816685,5319839762,5319850266,5319852613),
+    Realistic = P(17172918855,17173014241,17173014241,11600249883,11600211410,11600210487,11600205519,11600206437,11600212676,11600213505),
+    ['No Boundaries'] = P(18747067405,18747063918,18747063918,18747074203,18747070484,18747069148,18747060903,18747062535,18747073181,18747071682),
+    ['NFL Animation'] = P(92080889861410,74451233229259,80884010501210,110358958299415,117333533048078,119846112151352,134630013742019,129773241321032,132697394189921,79090109939093),
+    ['Adidas Aura'] = P(110211186840347,114191137265065,99129837931148,83842218823011,118320322718866,109996626521204,97824616490448,95603166884636,134530128383903,94922130551805),
+    ['Adidas Sports'] = P(18537376492,18537371272,18537374150,18537392113,18537384940,18537380791,18537363391,18537367238,18537389531,18537387180),
+    ['Adidas Community'] = P(122257458498464,102357151005774,89262795687364,122150855457006,82598234841035,75290611992385,88763136693023,98600215928904,133308483266208,109346520324160),
+    ['Wicked Popular'] = P(118832222982049,76049494037641,138255200176080,92072849924640,72301599441680,104325245285198,131326830509784,121152442762481,99384245425157,113199415118199),
+    ['Catwalk Glam'] = P(133806214992291,94970088341563,87105332133518,109168724482748,81024476153754,116936326516985,119377220967554,92294537340807,134591743181628,98854111361360),
+    Princess = P(941003647,941013098,1159195712,941028902,941015281,941008832,940996062,941000007,941018893,941025398),
+    Confident = P(1069977950,1069987858,1116160740,1070017263,1070001516,1069984524,1069946257,1069973677,1070009914,1070012133),
+    Popstar = P(1212900985,1150842221,1239733474,1212980338,1212980348,1212954642,1213044953,1212900995,1212852603,1070012133),
+    Patrol = P(1149612882,1150842221,1159573567,1151231493,1150967949,1150944216,1148811837,1148863382,1151204998,1151221899),
+    Sneaky = P(1132473842,1132477671,"None",1132510133,1132494274,1132489853,1132461372,1132469004,1132500520,1132506407),
+    Cowboy = P(1014390418,1014398616,1159487651,1014421541,1014401683,1014394726,1014380606,1014384571,1014406523,1014411816),
+    Ghost = P(616006778,616008087,616008087,616013216,616013216,616008936,0,616005863,616011509,616012453),
+    ['Ghost 2'] = P(1151221899,1151221899,"None",1151221899,1151221899,1151221899,0,1151221899,16738339158,1151221899),
+    ['Mr. Toilet'] = P(4417977954,4417978624,4441285342,2510202577,4417979645,2510197830,2510192778,2510195892,2510199791,2510201162),
+    Udzal = P(3303162274,3303162549,3710161342,3303162967,3236836670,2510197830,2510192778,2510195892,2510199791,2510201162),
+    ['Oinan Thickhoof'] = P(657595757,657568135,885499184,2510202577,3236836670,2510197830,2510192778,2510195892,2510199791,2510201162),
+    Borock = P(3293641938,3293642554,3710131919,2510202577,3236836670,2510197830,2510192778,2510195892,2510199791,2510201162),
+    ['Blocky Mech'] = P(4417977954,4417978624,4441285342,2510202577,4417979645,2510197830,2510192778,2510195892,2510199791,2510201162),
+    ['Stylized Female'] = P(4708191566,4708192150,121221,4708193840,4708192705,4708188025,4708184253,4708186162,4708189360,4708190607),
+    R15 = P(4211217646,4211218409,"None",4211223236,4211220381,4211219390,4211214992,4211216152,4211221314,4374694239),
+    Mocap = P(913367814,913373430,"None",913402848,913376220,913370268,913362637,913365531,913384386,913389285),
+    ['Wicked Dancing Through Life'] = P(92849173543269,132238900951109,87867222929430,73718308412641,135515454877967,78508480717326,129447497744818,78147885297412,110657013921774,129183123083281),
+    Unboxed = P(98281136301627,138183121662404,133117300343405,90478085024465,134824450619865,121454505477205,121145883950231,94788218468396,105962919001086,129126268464847),
+}
+
+-- ===== EMOTES R15 =====
+local Emotes = {
+    ['Fashion']=3333331310, ['Fashionable']=3333331310, ['Baby Dance']=4265725525, ['Cha-Cha']=6862001787,
+    ['Monkey']=3333499508, ['Shuffle']=17748314784, ['Top Rock']=3361276673, ['Around Town']=3303391864,
+    ['Fancy Feet']=3333432454, ['Hype Dance']=3695333486, ['Bodybuilder']=3333387824, ['Idol']=4101966434,
+    ['Curtsy']=4555816777, ['Happy']=4841405708, ['Quiet Waves']=7465981288, ['Sleep']=4686925579,
+    ['Floss Dance']=5917459365, ['Shy']=3337978742, ['Godlike']=3337994105, ['Hero Landing']=5104344710,
+    ['High Wave']=5915690960, ['Cower']=4940563117, ['Bored']=5230599789, ['Show Dem Wrists - KSI']=7198989668,
+    ['Celebrate']=3338097973, ['Dash']=582855105, ['Beckon']=5230598276, ['Haha']=3337966527,
+    ['Lasso Turn - Tai Verdes']=7942896991, ['Line Dance']=4049037604, ['Shrug']=3334392772, ['Point2']=3344585679,
+    ['Stadium']=3338055167, ['Confused']=4940561610, ['Side to Side']=3333136415, ['Old Town Road Dance - Lil Nas X']=5937560570,
+    ['Hello']=3344650532, ['Dolphin Dance']=5918726674, ['Samba']=6869766175, ['Break Dance']=5915648917,
+    ["Hips Poppin' - Zara Larsson"]=6797888062, ['Wake Up Call - KSI']=7199000883, ['Greatest']=3338042785,
+    ['On The Outside - Twenty One']=7422779536, ['Boxing Punch - KSI']=7202863182, ['Sad']=4841407203,
+    ['Flowing Breeze']=7465946930, ['Twirl']=3334968680, ['Jumping Wave']=4940564896, ['HOLIDAY Dance - Lil Nas X']=5937558680,
+    ['Take Me Under - Zara Larsson']=6797890377, ['Dizzy']=3361426436, ["Dancing' Shoes - Twenty One"]=7404878500,
+    ['Fast Hands']=4265701731, ['Tree']=4049551434, ['Agree']=4841397952, ['Power Blast']=4841403964,
+    ['Swoosh']=3361481910, ['Jumping Cheer']=5895324424, ['Disagree']=4841401869, ['Rodeo Dance - Lil Nas X']=5918728267,
+    ["It Ain't My Fault - Zara Larsson"]=6797891807, ['Rock On']=5915714366, ['Block Partier']=6862022283,
+    ['Dorky Dance']=4212455378, ['Zombie']=10714089137, ['AOK - Tai Verdes']=7942885103, ['T']=3338010159,
+    ['Cobra Arms - Tai Verdes']=7942890105, ['Panini Dance - Lil Nas X']=5915713518, ['Fishing']=3334832150,
+    ['Robot']=3338025566, ['Saturday Dance - Twenty One']=7422807549, ['Keeping Time']=4555808220, ['Air Dance']=4555782893,
+    ['Rock Guitar - Royal Blood']=6532134724, ["Borock's Rage"]=3236842542, ["Ud'zal's Summoning"]=3303161675,
+    ['Y']=4349285876, ['Swan Dance']=7465997989, ['Louder']=3338083565, ['Up and Down - Twenty One']=7422797678,
+    ['Swish']=3361481910, ['Drummer Moves - Twenty One']=7422527690, ['Sneaky']=3334424322, ['Heisman Pose']=3695263073,
+    ['Jacks']=3338066331, ['Cha-Cha 2']=3695322025, ['BURBERRY LOLA ATTITUDE - NIMBUS']=10147821284,
+    ['BURBERRY LOLA ATTITUDE - GEM']=10147815602, ['BURBERRY LOLA ATTITUDE - HYDRO']=10147823318,
+    ['BURBERRY LOLA ATTITUDE - BLOOM']=10147817997, ['Superhero Reveal']=3695373233, ['Air Guitar']=15505454268,
+    ['Dismissive Wave']=3333272779, ['Country Line Dance - Lil Nas X']=5915712534, ['Salute']=3333474484,
+    ['Applaud']=5915693819, ['Get Out']=3333272779, ['Hwaiting']=9527885267, ['Annyeong']=9527883498,
+    ['Bunny Hop']=4641985101, ['Sandwich Dance']=4406555273, ['Hyperfast 5G Dance Move']=9408617181,
+    ['Victory - 24kGoldn']=9178377686, ['Tantrum']=5104341999, ['Rock Star - Royal Blood']=10714400171,
+    ['Drum Solo - Royal Blood']=6532839007, ['Drum Master - Royal Blood']=6531483720, ['High Hands']=9710985298,
+    ['Tilt']=3334538554, ['Gashina - SUNMI']=9527886709, ['Chicken Dance']=4841399916, ["You can't sit with us - Sunmi"]=9983520970,
+    ['Frosty Flair - Tommy Hilfiger']=10214311282, ['Floor Rock Freeze - Tommy Hilfiger']=10214314957,
+    ['Boom Boom Clap - George Ezra']=10370346995, ['Cartwheel - George Ezra']=10370351535, ['Chill Vibes - George Ezra']=10370353969,
+    ['Sidekicks - George Ezra']=10370362157, ['The Conductor - George Ezra']=10370359115, ['Super Charge']=10478338114,
+    ['Swag Walk']=10478341260, ['Mean Mug - Tommy Hilfiger']=10214317325, ['V Pose - Tommy Hilfiger']=10214319518,
+    ['Uprise - Tommy Hilfiger']=10275008655, ['2 Baddies Dance Move - NCT 127']=12259828678,
+    ['Kick It Dance Move - NCT 127']=12259826609, ['Sticker Dance Move - NCT 127']=12259825026,
+    ['Elton John - Rock Out']=11753474067, ['Elton John - Heart Skip']=11309255148, ['Elton John - Still Standing']=11444443576,
+    ['Elton John - Elevate']=11394033602, ['Elton John - Cat Man']=11444441914, ['Elton John - Piano Jump']=11453082181,
+    ['Alo Yoga Pose - Triangle']=12507084541, ['Alo Yoga Pose - Warrior II']=12507083048, ['Alo Yoga Pose - Lotus Position']=12507085924,
+    ['TWICE Moonlight Sunrise']=12714233242, ['TWICE Set Me Free Dance 1']=12714228341, ['TWICE Set Me Free Dance 2']=12714231087,
+    ['Ay-Yo Dance Move - NCT 127']=12804157977, ['TWICE The Feels']=12874447851, ['Rise Above - The Chainsmokers']=12992262118,
+    ['TWICE What Is Love']=13327655243, ['Man City Bicycle Kick']=13421057998, ['TWICE Fancy']=13520524517,
+    ['TWICE Pop by Nayeon']=13768941455, ['Tommy - Archer']=13823324057, ['Man City Backflip']=13694100677,
+    ['Man City Scorpion Kick']=13694096724, ['Arm Twist']=10713968716, ['YUNGBLUD - HIGH KICK']=14022936101,
+    ['TWICE Like Ooh-Ahh']=14123781004, ['Baby Queen - Air Guitar & Knee Slide']=14352335202, ['Baby Queen - Dramatic Bow']=14352337694,
+    ['Baby Queen - Face Frame']=14352340648, ['Baby Queen - Bouncy Twirl']=14352343065, ['Baby Queen - Strut']=14352362059,
+    ['BLACKPINK Pink Venom - Get em Get em Get em']=14548619594, ['BLACKPINK Pink Venom - I Bring the Pain Like']=14548620495,
+    ['BLACKPINK Pink Venom - Straight to Ya Dome']=14548621256, ['TWICE LIKEY']=14899979575, ['TWICE Feel Special']=14899980745,
+    ['BLACKPINK Shut Down - Part 1']=14901306096, ['BLACKPINK Shut Down - Part 2']=14901308987, ["Bone Chillin' Bop"]=15122972413,
+    ['Paris Hilton - Sliving For The Groove']=15392759696, ['Paris Hilton - Iconic IT-Grrrl']=15392756794,
+    ['Paris Hilton - Checking My Angles']=15392752812, ['BLACKPINK JISOO Flower']=15439354020, ['BLACKPINK JENNIE You and Me']=15439356296,
+    ['Rock n Roll']=15505458452, ['Victory Dance']=15505456446, ['Flex Walk']=15505459811, ['Olivia Rodrigo Head Bop']=15517864808,
+    ['Olivia Rodrigo good 4 u']=15517862739, ['Olivia Rodrigo Fall Back to Float']=15549124879,
+    ["Nicki Minaj That's That Super Bass"]=15571446961, ['Nicki Minaj Boom Boom Boom']=15571448688,
+    ['Nicki Minaj Anaconda']=15571450952, ['Nicki Minaj Starships']=15571453761, ['Yungblud Happier Jump']=15609995579,
+    ['Festive Dance']=15679621440, ['BLACKPINK LISA Money']=15679623052, ['BLACKPINK ROSE On The Ground']=15679624464,
+    ['Imagine Dragons - Bones Dance']=15689279687, ['GloRilla - Tomorrow Dance']=15689278184, ['d4vd - Backflip']=15693621070,
+    ['ericdoa - dance']=15698402762, ['Cuco - Levitate']=15698404340, ['Mean Girls Dance Break']=15963314052,
+    ['Paris Hilton Sanasa']=16126469463, ['BLACKPINK Ice Cream']=16181797368, ['BLACKPINK Kill This Love']=16181798319,
+    ['TWICE I GOT YOU part 1']=16215030041, ['TWICE I GOT YOU part 2']=16256203246, ["Dave's Spin Move - Glass Animals"]=16272432203,
+    ['Sol de Janeiro - Samba']=16270690701, ['Beauty Touchdown']=16302968986, ['Skadoosh Emote - Kung Fu Panda 4']=16371217304,
+    ['Jawny - Stomp']=16392075853, ['Mae Stephens - Piano Hands']=16553163212, ['BLACKPINK Boombayah Emote']=16553164850,
+    ['BLACKPINK DDU-DU DDU-DU']=16553170471, ['HIPMOTION - Amaarae']=16572740012, ['Mae Stephens - Arm Wave']=16584481352,
+    ['Wanna play?']=16646423316, ['BLACKPINK How You Like That']=16874470507, ['BLACKPINK Lovesick Girls']=16874472321,
+    ['Mini Kong']=17000021306, ["HUGO Let's Drive!"]=17360699557, ['Wisp - air guitar']=17370775305, ['Vans Ollie']=18305395285,
+    ['Sturdy Dance - Ice Spice']=17746180844, ['Rolling Stones Guitar Strum']=18148804340, ['Rock Out - Bebe Rexha']=18225053113,
+    ['SpongeBob Imaginaaation']=18443237526, ['SpongeBob Dance']=18443245017, ['Shrek Roar']=18524313628,
+    ['Team USA Breaking Emote']=18526288497, ['NBA WNBA Fadeaway']=18526362841, ['Vroom Vroom']=18526397037,
+    ['TMNT Dance']=18665811005, ['Olympic Dismount']=18665825805, ["BLACKPINK As If It's Your Last"]=18855536648,
+    ["BLACKPINK Don't know what to do"]=18855531354, ['TWICE ABCD by Nayeon']=18933706381, ['Charli xcx - Apple Dance']=18946844622,
+    ['The Zabb']=129470135909814, ['Fashion Klossette - Runway my way']=80995190624232, ["ALTEGO - Couldn't Care Less"]=107875941017127,
+    ['Fashion Roadkill']=136831243854748, ['Skibidi Toilet - Titan Speakerman Laser Spin']=134283166482394,
+    ['Chappell Roan HOT TO GO!']=85267023718407, ['Secret Handshake Dance']=71243990877913, ['KATSEYE - Touch']=135876612109535,
+    ['Fashion Spin']=131669256082047, ['TWICE Strategy']=97311229290836, ['NBA Monster Dunk']=132748833449150,
+    ['DearALICE - Ariana']=134318425949290, ['The Weeknd Starboy Strut']=71105746210464, ['The Weeknd Opening Night']=133110725387025,
+    ['Robot M3GAN']=125803725853577, ["M3GAN's Dance"]=99649534578309, ['Rasputin - Boney M.']=114872820353992,
+    ['Thanos Happy Jump - Squid Game']=97611664803614, ['Young-hee Head Spin - Squid Game']=112011282168475,
+    ['TWICE Takedown']=140182843839424, ['Stray Kids Walkin On Water']=125064469983655, ['TWICE TAKEDOWN DANCE 2']=127104635954695,
+}
+
+-- ===== EMOTES R6 =====
+local function E6(id, speed, time) return { Emote = id, Speed = speed or 1, Time = time or 0 } end
+local R6Emotes = {
+    ['Balloon Float']=E6(148840371), ['Idle']=E6(180435571), ['Arm Turbine']=E6(259438880,1.5),
+    ['Floating Head']=E6(121572214), ['Insane Rotation']=E6(121572214,99), ['Scream']=E6(180611870,1.5),
+    ['Party Time']=E6(33796059), ['Chop']=E6(33169596), ['Weird Sway']=E6(248336677), ['Goal!']=E6(28488254),
+    ['Rotation']=E6(136801964), ['Spin']=E6(188632011), ['Weird Float']=E6(248336459), ['Pinch Nose']=E6(30235165),
+    ['Cry']=E6(180612465,1.5), ['Penguin Slide']=E6(282574440,0), ['Zombie Arms']=E6(183294396), ['Flying']=E6(46196309),
+    ['Stab']=E6(66703241), ['Dance']=E6(35654637), ['Random']=E6(48977286), ['Hmmm']=E6(33855276), ['Sword']=E6(35978879),
+    ['Arms Out']=E6(27432691), ['Kick']=E6(45737360), ['Insane Legs']=E6(87986341,99), ['Head Detach']=E6(35154961,0,3),
+    ['Moon Walk']=E6(30196114,0,3), ['Crouch']=E6(182724289), ['Beat Box']=E6(45504977,0,3), ['Big Guns']=E6(161268368,0,3),
+    ['Bigger Guns']=E6(225975820,0,3), ['Charleston']=E6(429703734), ['Moon Dance']=E6(27789359), ['Roar']=E6(163209885),
+    ['Weird Pose']=E6(248336163), ['Spin Dance 2']=E6(186934910), ['Bow Down']=E6(204292303), ['Sword Slam']=E6(204295235),
+    ['Glitch Levitate']=E6(313762630), ['Full Swing']=E6(218504594), ['Full Punch']=E6(204062532), ['Faint']=E6(181526230),
+    ['Floor Faint']=E6(181525546), ['Jumping Jacks']=E6(429681631), ['Spin Dance']=E6(429730430), ['Arm Detach']=E6(33169583),
+    ['Mega Insane']=E6(184574340), ['Dino Walk']=E6(204328711), ['Tilt Head']=E6(283545583), ['Dab']=E6(183412246),
+    ['Float Sit']=E6(179224234), ['Clone Illusion']=E6(215384594,1e7,0.5), ['Hero Jump']=E6(184574340),
+}
+
+
+local SLOTS = {
+    Idle = {'idle', 'Animation1'}, Idle2 = {'idle', 'Animation2'},
+    Walk = {'walk'}, Run = {'run'}, Jump = {'jump'}, Climb = {'climb'},
+    Fall = {'fall'}, Swim = {'swim'}, SwimIdle = {'swimidle'},
+}
+local SLOT_ORDER = { 'Idle', 'Idle2', 'Walk', 'Run', 'Jump', 'Climb', 'Fall', 'Swim', 'SwimIdle' }
+
+local AnimPack, AnimCustom = nil, {}
+
+
+local R6_SLOTS = {
+    ['Idle'] = {'idle', 'Animation1'}, ['Idle 2'] = {'idle', 'Animation2'},
+    ['Walk'] = {'walk'}, ['Run'] = {'run'}, ['Jump'] = {'jump'},
+    ['Fall'] = {'fall'}, ['Climb'] = {'climb'}, ['Sit'] = {'sit'},
+}
+local R6_ORDER = { 'Idle', 'Idle 2', 'Walk', 'Run', 'Jump', 'Fall', 'Climb', 'Sit' }
+local R6Slots, R6Orig = {}, nil
+local LastQuery = ''
+local R6Label
+
+local AnimOrig = nil
+--local AnimSpeedOn, AnimSpeed = false, 1
+local AnimSpeed = 1 
+AnimSpeedOn = false
+local EmoteTrack, EmoteSpeed, EmoteLoop, EmoteAlways, LastEmote = nil, 1, false, false, nil
+
+local function SortedKeys(T)
+    local L = {}
+    for K in pairs(T) do L[#L + 1] = K end
+    table.sort(L, function(A, B) return A:lower() < B:lower() end)
+    return L
+end
+
+local function IsR15()
+    local h = GetHum()
+    return h ~= nil and h.RigType == Enum.HumanoidRigType.R15
+end
+
+local function GetAnimate()
+    local c = Player.Character
+    return c and c:FindFirstChild('Animate')
+end
+
+local function SlotAnim(An, Slot)
+    local D = SLOTS[Slot]
+    local F = An:FindFirstChild(D[1])
+    if not F then return nil end
+    return D[2] and F:FindFirstChild(D[2]) or F:FindFirstChildOfClass('Animation')
+end
+
+-- local function ToUrl(Id)
+--     local S = tostring(Id)
+--     if S == '0' or S == 'None' or S == '' then return nil end
+--     return S:find('%D') and S or (ANIM_URL .. S)
+-- end
+
+local function ToUrl(Id)
+    if Id == nil then return nil end
+    local S = type(Id) == 'number' and string.format('%.0f', Id) or tostring(Id)
+    if S:find('^%a+://') then return S end
+    if not S:match('^%d+$') or S:match('^0+$') then return nil end
+    return ANIM_URL .. S
+end
+
+
+local function CaptureOriginal()
+    if AnimOrig then return end
+    local An = GetAnimate()
+    if not An then return end
+    AnimOrig = {}
+    for _, Slot in ipairs(SLOT_ORDER) do
+        local A = SlotAnim(An, Slot)
+        if A then AnimOrig[Slot] = A.AnimationId end
+    end
+end
+
+local function RefreshAnimate()
+    local An, H = GetAnimate(), GetHum()
+    if not (An and H) then return end
+    An.Disabled = true
+    for _, T in ipairs(H:GetPlayingAnimationTracks()) do T:Stop() end
+    An.Disabled = false
+end
+
+local function WriteSlot(An, Slot, Id)
+    local A = SlotAnim(An, Slot)
+    local U = ToUrl(Id)
+    if A and U then A.AnimationId = U end
+end
+
+local function ApplyAnimations()
+    local An = GetAnimate()
+    if not An then return end
+    CaptureOriginal()
+    local Data = AnimPack and Animations[AnimPack]
+    if Data then
+        for _, Slot in ipairs(SLOT_ORDER) do WriteSlot(An, Slot, Data[Slot]) end
+        local Idle = An:FindFirstChild('idle')
+        if Idle then
+            local W1 = Idle.Animation1:FindFirstChild('Weight')
+            local W2 = Idle.Animation2:FindFirstChild('Weight')
+            if W1 then W1.Value = tostring(Data.Weight or 9) end
+            if W2 then W2.Value = tostring(Data.Weight2 or 1) end
+        end
+        local Pose = An:FindFirstChild('pose')
+        local PA = Pose and Pose:FindFirstChildOfClass('Animation')
+        if PA and ToUrl(Data.Idle3) then PA.AnimationId = ToUrl(Data.Idle3) end
+    end
+    for Slot, Id in pairs(AnimCustom) do WriteSlot(An, Slot, Id) end   -- slot tự chọn đè lên bộ chính
+    RefreshAnimate()
+end
+
+function ResetAnimations()
+    AnimPack = nil
+    table.clear(AnimCustom)
+    local An = GetAnimate()
+    if not (An and AnimOrig) then return end
+    for Slot, Id in pairs(AnimOrig) do
+        local A = SlotAnim(An, Slot)
+        if A then A.AnimationId = Id end
+    end
+    RefreshAnimate()
+end
+
+function StopEmote()
+    if EmoteTrack then pcall(function() EmoteTrack:Stop() end) EmoteTrack = nil end
+end
+
+-- local function PlayEmote(Name)
+--     local Id = Emotes[Name]
+--     local H = GetHum()
+--     local Animator = H and H:FindFirstChildOfClass('Animator')
+--     if not (Id and Animator) then return false end
+--     StopEmote()
+--     local A = Instance.new('Animation')
+--     A.AnimationId = 'rbxassetid://' .. Id
+--     local T = Animator:LoadAnimation(A)
+--     T.Priority = Enum.AnimationPriority.Action
+--     T.Looped = EmoteLoop
+--     T:Play(0.1, 1, EmoteSpeed)
+--     EmoteTrack, LastEmote = T, Name
+--     return true
+-- end
+
+-- local function FindEmote(Query)
+--     local Q = Query:lower()
+--     for _, N in ipairs(SortedKeys(Emotes)) do
+--         if N:lower() == Q then return N end
+--     end
+--     for _, N in ipairs(SortedKeys(Emotes)) do
+--         if N:lower():find(Q, 1, true) then return N end
+--     end
+-- end
+
+local function GetRigType()
+    local c = Player.Character or Player.CharacterAdded:Wait()
+    local h = c:FindFirstChildOfClass('Humanoid') or c:WaitForChild('Humanoid', 5)
+    return (h and h.RigType == Enum.HumanoidRigType.R6) and 'R6' or 'R15'
+end
+
+local function PlayEmote(Name)
+    local H = GetHum()
+    if not H then return false end
+    local Loader = H:FindFirstChildOfClass('Animator') or H     -- R6 cũ không có Animator
+    local Id, Speed, Time, Loop
+    if H.RigType == Enum.HumanoidRigType.R6 then
+        local E = R6Emotes[Name]
+        if not E then return false end
+        Id, Speed, Time, Loop = E.Emote, E.Speed, E.Time, true
+    else
+        Id = Emotes[Name]
+        if not Id then return false end
+        Speed, Time, Loop = EmoteSpeed, 0, EmoteLoop
+    end
+    StopEmote()
+    local A = Instance.new('Animation')
+    A.AnimationId = 'rbxassetid://' .. string.format('%.0f', Id)
+    local T = Loader:LoadAnimation(A)
+    T.Priority = Enum.AnimationPriority.Action
+    T.Looped = Loop
+    T:Play(0.1, 1, Speed)
+    if Time > 0 then T.TimePosition = Time end
+    EmoteTrack, LastEmote = T, Name
+    return true
+end
+
+-- tìm emote theo tên (chứa chuỗi), theo đúng loại rig đang dùng
+local function GetEmotes(Query)
+    local Q = Query:lower()
+    local Src = (GetRigType() == 'R6') and R6Emotes or Emotes
+    local Out = {}
+    for _, N in ipairs(SortedKeys(Src)) do
+        if N:lower():find(Q, 1, true) then Out[#Out + 1] = N end
+    end
+    return Out
+end
+
+
+
+local function R6Anim(An, D)
+    local F = An:FindFirstChild(D[1])
+    if not F then return nil end
+    return D[2] and F:FindFirstChild(D[2]) or F:FindFirstChildOfClass('Animation')
+end
+
+local function ApplyR6()
+    local An = GetAnimate()
+    if not An then return end
+    if not R6Orig then
+        R6Orig = {}
+        for _, D in pairs(R6_SLOTS) do
+            local A = R6Anim(An, D)
+            if A then R6Orig[A] = A.AnimationId end
+        end
+    end
+    for A, Id in pairs(R6Orig) do
+        if A.Parent then A.AnimationId = Id end
+    end
+    for Slot, Name in pairs(R6Slots) do
+        local E = R6Emotes[Name]
+        local A = E and R6Anim(An, R6_SLOTS[Slot])
+        if A then A.AnimationId = 'rbxassetid://' .. string.format('%.0f', E.Emote) end
+    end
+    RefreshAnimate()
+end
+
+local R6Token = 0
+local function ScheduleR6()
+    R6Token += 1
+    local My = R6Token
+    task.delay(0.3, function()
+        if My == R6Token then pcall(ApplyR6) end
+    end)
+end
+
+local function UpdateR6Label()
+    if not R6Label then return end
+    local L = {}
+    for _, S in ipairs(R6_ORDER) do L[#L + 1] = S:lower() .. ': ' .. (R6Slots[S] or 'Default') end
+    pcall(function() R6Label:UpdateParagraph('ANIMATION', table.concat(L, '\n')) end)
+end
+
+-- đi / nhảy thì dừng emote (trừ khi bật Always play); áp tốc độ animation nếu bật
+Track(RunService.Heartbeat:Connect(function()
+    local H = GetHum()
+    if not H then return end
+    if EmoteTrack and not EmoteAlways and H.MoveDirection.Magnitude > 0 then StopEmote() end
+    if AnimSpeedOn then
+        for _, T in ipairs(H:GetPlayingAnimationTracks()) do
+            if T ~= EmoteTrack then T:AdjustSpeed(AnimSpeed) end
+        end
+    end
+end))
+
+-- respawn: áp lại bộ animation đã chọn
+Track(Player.CharacterAdded:Connect(function(Char)
+    Char:WaitForChild('Animate', 10)
+    task.wait(0.4)
+    EmoteTrack = nil
+    R6Orig = nil
+    if next(R6Slots) then pcall(ApplyR6) end
+    if AnimPack or next(AnimCustom) then ApplyAnimations() end
+end))
+
+-- -- yêu thích emote (lưu file)
+local FAV_FILE = 'BB/emote_favorites.json'
+local EmoteFavs = {}
+do
+    if isfile(FAV_FILE) then
+        local Ok, D = pcall(function() return HttpService:JSONDecode(readfile(FAV_FILE)) end)
+        if Ok and type(D) == 'table' then EmoteFavs = D end
+    end
+end
+local function SaveFavs() pcall(writefile, FAV_FILE, HttpService:JSONEncode(EmoteFavs)) end
+
+
+
+
+-- ===================== CONFIG ANIMATION (riêng cho R6 / R15) =====================
+-- R6  -> BB/animation/r6/*.json     R15 -> BB/animation/r15/*.json
+local function BuildAnimConfig(Tab, Rig, Collect, Apply)
+    local Dir = 'BB/animation/' .. Rig:lower()
+    local AutoFile = Dir .. '/_autoload.txt'
+    for _, P in ipairs({ 'BB', 'BB/animation', Dir }) do
+        if not isfolder(P) then makefolder(P) end
+    end
+
+    local function Clean(N) return (tostring(N or ''):gsub('[^%w%-%_ ]', '')) end
+    local function PathOf(N) return Dir .. '/' .. N .. '.json' end
+    local function Notify(M) Library:CreateNotification('Anim config', M, 3) end
+    local function Bad(M) Library:CreateBadNotification('Anim config', M, 4) end
+
+    local function ListCfg()
+        local L = {}
+        for _, F in ipairs(listfiles(Dir)) do
+            local N = F:match('([^/\\]+)%.json$')
+            if N then L[#L + 1] = N end
+        end
+        table.sort(L, function(A, B) return A:lower() < B:lower() end)
+        return L
+    end
+
+    local function GetAuto()
+        if not isfile(AutoFile) then return nil end
+        local Ok, T = pcall(readfile, AutoFile)
+        T = Ok and tostring(T):gsub('%s+$', '') or ''
+        return T ~= '' and T or nil
+    end
+
+    local Group = Tab:CreateGroup('Animation Config (' .. Rig .. ')', 'Right', false)
+    local Sec = Group:CreateSection('Config Manager')
+
+    local NameStr, Selected = '', ''
+    Sec:CreateTextbox('Anim config name', 'Input', function(V) NameStr = Clean(V) end)
+
+    local Drop = Sec:CreateDropdown('Anim configs', ListCfg(), nil, 0.25, function(V) Selected = V end)
+    local function Refresh()
+        task.spawn(function()
+            Drop:UpdateDropdown(ListCfg())
+            Drop:Reset()
+            Selected = ''
+        end)
+    end
+
+    local AutoLabel = Sec:CreateLabel('Auto load: None')
+    local function ShowAuto() AutoLabel:UpdateLabel('Auto load: ' .. (GetAuto() or 'None')) end
+    ShowAuto()
+
+    local function Save(N)
+        N = Clean(N)
+        if N == '' then Bad('Nhập tên config trước.') return false end
+        local Ok, Err = pcall(function() writefile(PathOf(N), HttpService:JSONEncode(Collect())) end)
+        if not Ok then Bad(tostring(Err)) return false end
+        Notify('Đã lưu: ' .. N)
+        return true
+    end
+
+    local function Load(N)
+        if N == '' or not isfile(PathOf(N)) then Bad('Chọn một config trong danh sách trước.') return false end
+        local Ok, Data = pcall(function() return HttpService:JSONDecode(readfile(PathOf(N))) end)
+        if not Ok or type(Data) ~= 'table' then Bad('File config bị hỏng.') return false end
+        local Ok2, Err = pcall(Apply, Data)
+        if not Ok2 then Bad(tostring(Err)) return false end
+        Notify('Đã nạp: ' .. N)
+        return true
+    end
+
+    Sec:CreateButton('Save Config', function()
+        if Save(NameStr) then Refresh() end
+    end)
+
+    Sec:CreateButton('Load Config', function() Load(Selected) end)
+
+    Sec:CreateButton('Overwrite Selected Config', function()
+        if Selected == '' then Bad('Chọn một config trong danh sách trước.') return end
+        Save(Selected)
+    end)
+
+    Sec:CreateButton('Delete Config', function()
+        if Selected == '' then Bad('Chọn một config trong danh sách trước.') return end
+        local Target = Selected
+        Library:CreatePrompt('TwoButton', 'Delete Config', 'Delete "' .. Target .. '"?', {
+            'No', function() end,
+            'Yes', function()
+                pcall(delfile, PathOf(Target))
+                if GetAuto() == Target then pcall(delfile, AutoFile) ShowAuto() end
+                Refresh()
+            end
+        })
+    end)
+
+    Sec:CreateButton('Refresh', Refresh)
+
+    Sec:CreateButton('Auto Load Selected Config', function()
+        if Selected == '' then Bad('Chọn một config trong danh sách trước.') return end
+        pcall(writefile, AutoFile, Selected)
+        ShowAuto()
+        Notify('Tự nạp khi chạy script: ' .. Selected)
+    end)
+
+    Sec:CreateButton('Un Auto Load Config', function()
+        pcall(delfile, AutoFile)
+        ShowAuto()
+    end)
+
+    Sec:CreateButton('Export Config (copy)', function()
+        local Json
+        if Selected ~= '' and isfile(PathOf(Selected)) then
+            Json = readfile(PathOf(Selected))
+        else
+            Json = HttpService:JSONEncode(Collect())     -- không chọn thì xuất trạng thái hiện tại
+        end
+        local Copy = setclipboard or toclipboard
+        if Copy then
+            Copy(Json)
+            Notify('Đã copy (' .. #Json .. ' ký tự).')
+        else
+            Bad('Executor không có hàm clipboard.')
+        end
+    end)
+
+    local ImportBox = Sec:CreateTextArea('Anim import: paste JSON', 'Paste JSON here', function() end, 90)
+
+    Sec:CreateButton('Import Config', function()
+        local N = Clean(NameStr)
+        if N == '' then Bad('Nhập tên config trước (ô Anim config name).') return end
+        local Ok, Data = pcall(function() return HttpService:JSONDecode(ImportBox:Get()) end)
+        if not Ok or type(Data) ~= 'table' then Bad('JSON không hợp lệ.') return end
+        pcall(writefile, PathOf(N), HttpService:JSONEncode(Data))
+        Notify('Đã import: ' .. N)
+        Refresh()
+    end)
+
+    -- tự nạp config đã chọn
+    local Auto = GetAuto()
+    if Auto and isfile(PathOf(Auto)) then
+        task.delay(1, function() Load(Auto) end)
+    end
+end
+
+
+
+
+
+function BuildAnimationTab(Tab)
+    local Rig = GetRigType()
+    --if Rig == 'R15' then Library:SetConfigScope(false) end   -- R15 không lưu config
+    Library:SetConfigScope(false)          -- animation không lưu vào config chính / theme
+    local Ctl = { Slots6 = {}, Slots15 = {}, From15 = {} }   -- giữ các nút để config nạp lại được
+
+    -- ===== R6: bảng + set animation =====
+    if Rig == 'R6' then
+        local ShowGroup = Tab:CreateGroup('Animation (R6)', 'Left', false)
+        local ShowSec = ShowGroup:CreateSection('Hiện tại')
+        local Init = {}
+        for _, S in ipairs(R6_ORDER) do Init[#Init + 1] = S:lower() .. ': Default' end
+        R6Label = ShowSec:CreateParagraph('ANIMATION', table.concat(Init, '\n'))
+
+        local SlotDrops = Ctl.Slots6
+        local SetSec = ShowGroup:CreateSection('Set animation')
+        SetSec:CreateDropdown('Set animation', R6_ORDER, nil, 0.25, function(Slot)
+            if not LastEmote then
+                Library:CreateBadNotification('Set animation', 'Hãy phát một emote trước.', 4)
+                return
+            end
+            if SlotDrops[Slot] then SlotDrops[Slot]:Set(LastEmote) end
+        end)
+        Library:IgnoreConfig('Set animation')
+
+        SetSec:CreateButton('Reset all R6 animations', function()
+            table.clear(R6Slots)
+            for _, D in pairs(SlotDrops) do pcall(function() D:Reset() end) end
+            UpdateR6Label()
+            task.spawn(ApplyR6)
+        end)
+
+        local SlotSec = ShowGroup:CreateSection('Từng kiểu di chuyển')
+        local Choices = { 'Default' }
+        for _, N in ipairs(SortedKeys(R6Emotes)) do Choices[#Choices + 1] = N end
+        for _, Slot in ipairs(R6_ORDER) do
+            SlotDrops[Slot] = SlotSec:CreateDropdown('R6 ' .. Slot, Choices, nil, 0.25, function(V)
+                R6Slots[Slot] = (V ~= 'Default' and R6Emotes[V]) and V or nil
+                UpdateR6Label()
+                ScheduleR6()
+            end)
+        end
+    end
+
+    -- ================= R15: pack + slot =================
+    if Rig == 'R15' then
+        local PackNames = SortedKeys(Animations)
+
+        local function NeedR15()
+            if IsR15() then return false end
+            Library:CreateBadNotification('Animation', 'Chỉ hỗ trợ nhân vật R15.', 4)
+            return true
+        end
+
+        local PackGroup = Tab:CreateGroup('Animation Packs', 'Left', false)
+        local PackSec = PackGroup:CreateSection('Pack')
+
+        Ctl.Pack = PackSec:CreateDropdown('Select pack', PackNames, nil, 0.25, function(V)
+            if NeedR15() then return end
+            AnimPack = V
+            ApplyAnimations()
+        end, { Tooltip = 'Đổi toàn bộ idle / walk / run / jump / climb / fall / swim' })
+
+        PackSec:CreateButton('Reset animations', function()
+            ResetAnimations()
+            Library:CreateNotification('Animation', 'Đã trả animation về mặc định.', 3)
+        end)
+
+        local SpeedSec = PackGroup:CreateSection('Speed')
+        Ctl.SpeedOn = SpeedSec:CreateToggle('Animation speed override', false, BLUE, 0.25, function(v)
+            AnimSpeedOn = v
+            if not v then RefreshAnimate() end
+        end)
+        Ctl.Speed = SpeedSec:CreateSlider('Animation speed (x0.1)', 0, 50, 10, BLUE, function(v) AnimSpeed = v / 10 end,
+            { Tooltip = '10 = tốc độ gốc, 20 = nhanh gấp đôi, 0 = đứng hình' })
+
+        local SlotGroup = Tab:CreateGroup('Custom Slots', 'Left', false)
+        local SlotSec = SlotGroup:CreateSection('Lấy từng động tác từ bộ khác')
+        for _, Slot in ipairs(SLOT_ORDER) do
+            Ctl.Slots15[Slot] = SlotSec:CreateDropdown(Slot .. ' from', PackNames, nil, 0.25, function(V)
+                if NeedR15() then return end
+                local D = Animations[V]
+                if D and D[Slot] then
+                    AnimCustom[Slot] = D[Slot]
+                    Ctl.From15[Slot] = V
+                    ApplyAnimations()
+                end
+            end)
+        end
+        SlotSec:CreateButton('Clear custom slots', function()
+            --table.clear(AnimCustom)
+            table.clear(AnimCustom)
+            table.clear(Ctl.From15)            
+            ApplyAnimations()
+        end)
+    end
+
+    -- ================= EMOTES (R6 hoặc R15, chỉ hiện 1 loại) =================
+    local Src = (Rig == 'R6') and R6Emotes or Emotes
+    local EmoteNames = SortedKeys(Src)
+    local Side = (Rig == 'R6') and 'Left' or 'Right'
+
+    local EmoteGroup = Tab:CreateGroup('Emotes (' .. Rig .. ')', Side, false)
+    local PlaySec = EmoteGroup:CreateSection('Play')
+
+    PlaySec:CreateDropdown('Emote list', EmoteNames, nil, 0.25, function(V)
+        PlayEmote(V)
+    end)
+    Library:IgnoreConfig('Emote list')
+
+    local SearchDrop = PlaySec:CreateDropdown('Search results', {}, nil, 0.25, function(V)
+        PlayEmote(V)
+    end)
+    Library:IgnoreConfig('Search results')
+
+    -- PlaySec:CreateTextbox('Search emote', 'Name', function(V)
+    --     if V == '' or V == 'Name' then return end
+    --     local Found = GetEmotes(V)
+    --     task.spawn(function() SearchDrop:UpdateDropdown(Found) end)
+    --     if #Found > 0 then
+    --         Library:CreateNotification('Emote', 'Found ' .. #Found .. ' emotes. Open "Search results".', 3)
+    --     else
+    --         Library:CreateBadNotification('Emote', 'Không tìm thấy "' .. V .. '".', 3)
+    --     end
+    -- end, { Save = false })
+
+    local function RunSearch(V)
+        if V == '' or V == 'Name' then
+            Library:CreateNotification('Emote', 'Nhập tên emote vào ô Search trước.', 3)
+            return
+        end
+        LastQuery = V
+        local Found = GetEmotes(V)
+        task.spawn(function()
+            SearchDrop:UpdateDropdown(Found)
+            SearchDrop:Reset()
+        end)
+        if #Found > 0 then
+            Library:CreateNotification('Emote', 'Found ' .. #Found .. ' emotes. Open "Search results".', 3)
+        else
+            Library:CreateBadNotification('Emote', 'Không tìm thấy "' .. V .. '".', 3)
+        end
+    end
+
+    PlaySec:CreateTextbox('Search emote', 'Name', RunSearch, { Save = false })
+    Library:IgnoreConfig('Search emote')
+
+    PlaySec:CreateButton('Refresh search results', function() RunSearch(LastQuery) end)
+
+
+
+    PlaySec:CreateButton('Replay last emote', function()
+        if LastEmote then PlayEmote(LastEmote) end
+    end)
+
+    PlaySec:CreateButton('Stop emote', function()
+        StopEmote()
+        RefreshAnimate()
+    end)
+
+    local OptSec = EmoteGroup:CreateSection('Options')
+    Ctl.Always = OptSec:CreateToggle('Always play (đi vẫn không dừng)', false, BLUE, 0.25, function(v) EmoteAlways = v end)
+    if Rig == 'R15' then
+        Ctl.Loop = OptSec:CreateToggle('Loop emote', false, BLUE, 0.25, function(v)
+            EmoteLoop = v
+            if EmoteTrack then EmoteTrack.Looped = v end
+        end)
+        Ctl.ESpeed = OptSec:CreateSlider('Emote speed (x0.1)', 0, 50, 10, BLUE, function(v)
+            EmoteSpeed = v / 10
+            if EmoteTrack then EmoteTrack:AdjustSpeed(EmoteSpeed) end
+        end)
+
+        -- yêu thích (chỉ R15)
+        local FavGroup = Tab:CreateGroup('Favorites', 'Right', false)
+        local FavSec = FavGroup:CreateSection('Emote yêu thích')
+        local FavDrop = FavSec:CreateDropdown('Favorite list', EmoteFavs, nil, 0.25, function(V)
+            PlayEmote(V)
+        end)
+        Library:IgnoreConfig('Favorite list')
+
+        FavSec:CreateButton('Favorite / Unfavorite last emote', function()
+            if not LastEmote then
+                Library:CreateNotification('Favorite', 'Hãy phát một emote trước.', 3)
+                return
+            end
+            local I = table.find(EmoteFavs, LastEmote)
+            if I then table.remove(EmoteFavs, I) else table.insert(EmoteFavs, LastEmote) end
+            SaveFavs()
+            FavDrop:UpdateDropdown(EmoteFavs)
+            Library:CreateNotification('Favorite', (I and 'Đã bỏ: ' or 'Đã thêm: ') .. LastEmote, 3)
+        end)
+    end
+    -- Library:SetConfigScope(true)
+    -- ---------- config animation: lưu gì, nạp lại thế nào ----------
+    local function CollectCfg()
+        if Rig == 'R6' then
+            local Slots = {}
+            for S, N in pairs(R6Slots) do Slots[S] = N end
+            return { Slots = Slots, Always = EmoteAlways }
+        end
+        local From = {}
+        for S, N in pairs(Ctl.From15) do From[S] = N end
+        return {
+            Pack = AnimPack, From = From, Always = EmoteAlways,
+            SpeedOn = AnimSpeedOn, Speed = math.floor(AnimSpeed * 10 + 0.5),
+            Loop = EmoteLoop, EmoteSpeed = math.floor(EmoteSpeed * 10 + 0.5),
+        }
+    end
+
+    local function ApplyCfg(Data)
+        if Rig == 'R6' then
+            local Slots = type(Data.Slots) == 'table' and Data.Slots or {}
+            for _, S in ipairs(R6_ORDER) do
+                local N = Slots[S]
+                if N and R6Emotes[N] then
+                    Ctl.Slots6[S]:Set(N)
+                else
+                    R6Slots[S] = nil
+                    pcall(function() Ctl.Slots6[S]:Reset() end)
+                end
+            end
+            UpdateR6Label()
+            ScheduleR6()
+        else
+            local From = type(Data.From) == 'table' and Data.From or {}
+            table.clear(AnimCustom)
+            table.clear(Ctl.From15)
+            AnimPack = nil
+            if Data.Pack and Animations[Data.Pack] then Ctl.Pack:Set(Data.Pack) end
+            for S, N in pairs(From) do
+                if Ctl.Slots15[S] and Animations[N] then Ctl.Slots15[S]:Set(N) end
+            end
+            if not Data.Pack and not next(From) then task.spawn(ResetAnimations) end
+            Ctl.SpeedOn:Set(Data.SpeedOn == true)
+            Ctl.Speed:Set(tonumber(Data.Speed) or 10)
+            if Ctl.Loop then Ctl.Loop:Set(Data.Loop == true) end
+            if Ctl.ESpeed then Ctl.ESpeed:Set(tonumber(Data.EmoteSpeed) or 10) end
+        end
+        Ctl.Always:Set(Data.Always == true)
+    end
+
+    BuildAnimConfig(Tab, Rig, CollectCfg, ApplyCfg)
+
+    Library:SetConfigScope(true)
+end
+end)()
+-- ===================== SWIM =====================
+local SwimOn = false
+
+local function SetSwimStates(Enabled)
+    local h = GetHum()
+    if not h then return end
+    for _, st in ipairs(Enum.HumanoidStateType:GetEnumItems()) do
+        if st ~= Enum.HumanoidStateType.None and st ~= Enum.HumanoidStateType.Dead then
+            pcall(function() h:SetStateEnabled(st, Enabled) end)
+        end
+    end
+end
+
+local function StartSwim()
+    local h = GetHum()
+    if not h then return false end
+    SwimOn = true
+    workspace.Gravity = 0
+    SetSwimStates(false)
+    h:ChangeState(Enum.HumanoidStateType.Swimming)
+    return true
+end
+
+local function StopSwim()
+    if not SwimOn then return end
+    SwimOn = false
+    workspace.Gravity = GravOn and GravVal or Defaults.Gravity
+    SetSwimStates(true)
+    local h = GetHum()
+    if h then h:ChangeState(Enum.HumanoidStateType.GettingUp) end
+end
+
+Track(RunService.Heartbeat:Connect(function()
+    if not SwimOn then return end
+    local h, root = GetHum(), GetRoot()
+    if not (h and root) then return end
+    if workspace.Gravity ~= 0 then workspace.Gravity = 0 end
+    if h:GetState() ~= Enum.HumanoidStateType.Swimming then
+        h:ChangeState(Enum.HumanoidStateType.Swimming)
+    end
+    -- thả phím thì đứng yên giữa không trung
+    local moving = h.MoveDirection.Magnitude > 0 or UserInputService:IsKeyDown(Enum.KeyCode.Space)
+    if not moving then root.AssemblyLinearVelocity = Vector3.zero end
+end))
+
 -- ===================== DỌN KHI UNLOAD =====================
 env.MyHubGeneralCleanup = function()
+    pcall(RunService.UnbindFromRenderStep, RunService, "BBHFov")
+    FovOn = false
+    if workspace.CurrentCamera then workspace.CurrentCamera.FieldOfView = FovDefault end
+    ZoomVal = ZoomDefault
+    Player.CameraMaxZoomDistance = ZoomDefault
     pcall(RunService.UnbindFromRenderStep, RunService, "BBHDay")
     pcall(RunService.UnbindFromRenderStep, RunService, "BBHInvis")
     SpeedOn, JumpOn, GravOn = false, false, false
     NoclipOn, FlyOn, GodOn, AudioOn, DayOn, FbOn, EspOn = false, false, false, false, false, false, false
     DayReady = false
+    StopEmote()
+    AnimSpeedOn = false
+    ResetAnimations()
 
     local h = GetHum()
     if h then
@@ -1369,6 +2312,7 @@ env.MyHubGeneralCleanup = function()
     end
     workspace.Gravity = Defaults.Gravity
 
+    StopSwim()
     RestoreCollide()
     StopFly()
     if FlyBV then FlyBV:Destroy() FlyBV = nil end
@@ -1467,6 +2411,16 @@ local function BuildLocalTab(Tab)
         InfJumpOn = v
     end, { Tooltip = 'Nhấn / giữ Space để nhảy liên tục trên không', Keybind = 'J' })
 
+    local SwimToggle
+    SwimToggle = MoveSec:CreateToggle('Swim', false, BLUE, 0.25, function(v)
+        if v then
+            if not StartSwim() then SwimToggle:Set(false) end
+        else
+            StopSwim()
+        end
+    end, { Tooltip = 'Bơi trên không: W/A/S/D theo camera, Space bay lên, thả phím thì đứng yên', Keybind = 'X' })
+    Library:IgnoreConfig('Swim')
+
     local AudioSec = AbGroup:CreateSection('Audio')
     AudioSec:CreateToggle('Global Audio (mute game)', false, BLUE, 0.25, function(v)
         AudioOn = v
@@ -1503,6 +2457,7 @@ local function BuildLocalTab(Tab)
     
     CharSec:CreateSlider('Invisible height (50 = 0)', 0, 100, 40, BLUE, function(v)
         INVIS_OFFSET = v - 50          -- 0 -> -50 (xuống), 100 -> +50 (lên)
+        if InvisOn then KickInvis() end    -- kéo slider là thân chính đổi chỗ ngay
     end, { Tooltip = 'Dưới 50: chui xuống đất | Trên 50: bay lên trên | 50: đứng đúng chỗ' })
 
 
@@ -1545,6 +2500,7 @@ local function BuildLocalTab(Tab)
             InvisOn = false
             InvisToggle:Set(false)
         end
+        if SwimOn then SwimToggle:Set(false) end
         task.wait(1)
         CaptureDefaults()
     end))
@@ -1600,6 +2556,35 @@ local function BuildVisualTab(Tab)
         end
     end, { Tooltip = 'Bật = đảo ngày <-> đêm, tắt = trả lại giờ gốc' })
 
+--     WorldSec:CreateToggleColor('Full Bright', false, FbColor, 0.25, function(v)
+--         FbOn = v
+--         if v then
+--             SaveLighting()
+--         else
+--             RestoreLighting()
+--         end
+--     end, function(c)
+--         FbColor = c
+--     end)
+-- end
+
+
+--     local CamSec = WorldGroup:CreateSection('Camera')
+
+--     CamSec:CreateToggle('FOV override', false, BLUE, 0.25, function(v)
+--         FovOn = v
+--         if not v and workspace.CurrentCamera then workspace.CurrentCamera.FieldOfView = FovDefault end
+--     end, { Tooltip = 'Bật để dùng FOV của thanh kéo bên dưới' })
+
+--     CamSec:CreateSlider('FOV', 20, 120, FovVal, BLUE, function(v) FovVal = v end)
+
+--     CamSec:CreateSlider('Max zoom distance', ZoomDefault, math.max(1000, ZoomDefault), ZoomDefault, BLUE, function(v)
+--         ZoomVal = v
+--         Player.CameraMaxZoomDistance = v
+--     end, { Tooltip = 'Mặc định = giá trị game đang đặt. Kéo lên để nới giới hạn zoom ra xa' })
+
+
+-- if not IsDoors then
     WorldSec:CreateToggleColor('Full Bright', false, FbColor, 0.25, function(v)
         FbOn = v
         if v then
@@ -1610,9 +2595,30 @@ local function BuildVisualTab(Tab)
     end, function(c)
         FbColor = c
     end)
-end
+
+    -- ---------- CAMERA (nằm trong group World) ----------
+    local CamSec = WorldGroup:CreateSection('Camera')
+
+    CamSec:CreateToggle('FOV override', false, BLUE, 0.25, function(v)
+        FovOn = v
+        if not v and workspace.CurrentCamera then workspace.CurrentCamera.FieldOfView = FovDefault end
+    end, { Tooltip = 'Bật để dùng FOV của thanh kéo bên dưới' })
+
+    CamSec:CreateSlider('FOV', 20, 120, FovVal, BLUE, function(v) FovVal = v end)
+
+    CamSec:CreateSlider('Max zoom distance', ZoomDefault, math.max(1000, ZoomDefault), ZoomDefault, BLUE, function(v)
+        ZoomVal = v
+        Player.CameraMaxZoomDistance = v
+    end, { Tooltip = 'Mặc định = giá trị game đang đặt. Kéo lên để nới giới hạn zoom ra xa' })
+end   -- <<< end của BuildVisualTab, chỉ 1 cái này
 
 if not IsDoors then
+
+
+
+
+   
+
     local LocalTab = Window:CreateTab(
         'Local', false, 'rbxassetid://73428880251165',
         Vector2.new(0, 0), Vector2.new(0, 0)
@@ -1623,6 +2629,12 @@ if not IsDoors then
     )
     BuildLocalTab(LocalTab)
     BuildVisualTab(VisualTab)
+    local AnimTab = Window:CreateTab(
+        'animation', false, 'rbxassetid://9405928221',
+        Vector2.new(0, 0), Vector2.new(0, 0)
+    )
+    BuildAnimationTab(AnimTab)
+
 end
 -- ===================== HẾT LOCAL + VISUAL =====================
 
@@ -1760,7 +2772,7 @@ UISection:CreateButton('un load', function()
 end)
 
 -- ===== AUTO EXECUTE =====
-local SCRIPT_URL = 'DAN_LINK_SCRIPT_CHINH_VAO_DAY'   -- link raw của script chính (vd: https://raw.githubusercontent.com/.../main.lua)
+local SCRIPT_URL = ("https://raw.githubusercontent.com/bacbeonew/BB/refs/heads/main/scirpt")   -- link raw của script chính (vd: https://raw.githubusercontent.com/.../main.lua)
 local AUTOEXEC_FILE = 'BB/autoexecute.txt'
 
 local function ReadAutoExec()
