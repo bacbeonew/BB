@@ -5613,30 +5613,39 @@ end
                     end)
                 end
 
-                function ParagraphFunctions:UpdateParagraph(NewTitle, NewParagraph)
-                    Old = ParagraphContent.Text
-                    ParagraphTitle.Text = NewTitle
-                    ParagraphContent.Text = NewParagraph
-                    local TextSizeNew = TextService:GetTextSize(ParagraphContent.Text, 14, Enum.Font.Gotham, Vector2.new(410, math.huge))
-                    local TextSizeOld = TextService:GetTextSize(Old, 14, Enum.Font.Gotham, Vector2.new(410, math.huge))
+                -- function ParagraphFunctions:UpdateParagraph(NewTitle, NewParagraph)
+                --     Old = ParagraphContent.Text
+                --     ParagraphTitle.Text = NewTitle
+                --     ParagraphContent.Text = NewParagraph
+                --     local TextSizeNew = TextService:GetTextSize(ParagraphContent.Text, 14, Enum.Font.Gotham, Vector2.new(410, math.huge))
+                --     local TextSizeOld = TextService:GetTextSize(Old, 14, Enum.Font.Gotham, Vector2.new(410, math.huge))
 
-                    if TextSizeNew.Y > 14 and TextSizeNew.Y > TextSizeOld.Y then
-                        Tab.CanvasSize = Tab.CanvasSize - UDim2.new(0, 0, 0, TextSizeOld.Y + 5)
-                        Section.Size = Section.Size - UDim2.new(0, 0, 0, TextSizeOld.Y + 5)
-                        Tab.CanvasSize = Tab.CanvasSize + UDim2.new(0, 0, 0, TextSizeNew.Y + 5)
-                        Section.Size = Section.Size + UDim2.new(0, 0, 0, TextSizeNew.Y + 5)
-                        ParagraphHolder.Size = UDim2.new(0, 410, 0, TextSizeNew.Y + 20)
-                        ParagraphContent.Size = UDim2.new(0, 410, 0, TextSizeNew.Y)
-                    elseif TextSizeNew.Y < TextSizeOld.Y then
-                        Tab.CanvasSize = Tab.CanvasSize - UDim2.new(0, 0, 0, TextSizeOld.Y + 5)
-                        Section.Size = Section.Size - UDim2.new(0, 0, 0, TextSizeOld.Y + 5)
-                        Tab.CanvasSize = Tab.CanvasSize + UDim2.new(0, 0, 0, TextSizeNew.Y + 5)
-                        Section.Size = Section.Size + UDim2.new(0, 0, 0, TextSizeNew.Y + 5)
-                        ParagraphHolder.Size = ParagraphHolder.Size - UDim2.new(0, 0, 0, TextSizeOld.Y)
-                        ParagraphHolder.Size = UDim2.new(0, 410, 0, TextSizeNew.Y + 20)
-                        ParagraphContent.Size = UDim2.new(0, 410, 0, TextSizeNew.Y)
-                    end       
-                end
+                --     if TextSizeNew.Y > 14 and TextSizeNew.Y > TextSizeOld.Y then
+                --         Tab.CanvasSize = Tab.CanvasSize - UDim2.new(0, 0, 0, TextSizeOld.Y + 5)
+                --         Section.Size = Section.Size - UDim2.new(0, 0, 0, TextSizeOld.Y + 5)
+                --         Tab.CanvasSize = Tab.CanvasSize + UDim2.new(0, 0, 0, TextSizeNew.Y + 5)
+                --         Section.Size = Section.Size + UDim2.new(0, 0, 0, TextSizeNew.Y + 5)
+                --         ParagraphHolder.Size = UDim2.new(0, 410, 0, TextSizeNew.Y + 20)
+                --         ParagraphContent.Size = UDim2.new(0, 410, 0, TextSizeNew.Y)
+                --     elseif TextSizeNew.Y < TextSizeOld.Y then
+                --         Tab.CanvasSize = Tab.CanvasSize - UDim2.new(0, 0, 0, TextSizeOld.Y + 5)
+                --         Section.Size = Section.Size - UDim2.new(0, 0, 0, TextSizeOld.Y + 5)
+                --         Tab.CanvasSize = Tab.CanvasSize + UDim2.new(0, 0, 0, TextSizeNew.Y + 5)
+                --         Section.Size = Section.Size + UDim2.new(0, 0, 0, TextSizeNew.Y + 5)
+                --         ParagraphHolder.Size = ParagraphHolder.Size - UDim2.new(0, 0, 0, TextSizeOld.Y)
+                --         ParagraphHolder.Size = UDim2.new(0, 410, 0, TextSizeNew.Y + 20)
+                --         ParagraphContent.Size = UDim2.new(0, 410, 0, TextSizeNew.Y)
+                --     end       
+
+function ParagraphFunctions:UpdateParagraph(NewTitle, NewParagraph)
+    ParagraphTitle.Text = NewTitle
+    ParagraphContent.Text = NewParagraph
+    local TextSizeNew = TextService:GetTextSize(NewParagraph, 14, Enum.Font.Gotham, Vector2.new(410, math.huge))
+    ParagraphHolder.Size = UDim2.new(0, 410, 0, TextSizeNew.Y + 25)
+    ParagraphContent.Size = UDim2.new(0, 410, 0, TextSizeNew.Y)
+end
+
+                
                 return ParagraphFunctions
             end
 
@@ -6722,7 +6731,7 @@ end)
             end
 
             
-            
+
             function Elements:CreateDropdown(Name, List, Default, DebounceAmount, Callback, Multi)
     local Name = Name or 'Dropdown'
     local Multi = Multi == true
@@ -6998,11 +7007,11 @@ end)
                 Utility:Tween(DropList, {Size = UDim2.new(0, 410, 0, 0)}, 0.25)
                 Utility:Tween(DropdownIcon, {Rotation = 270}, 0.25)
                 if #List <= 5 then
-                    Utility:Tween(Tab, {CanvasSize = Tab.CanvasSize - UDim2.new(0, 0, 0, ListH())}, 0.25)
-                    Utility:Tween(Section, {Size = Section.Size - UDim2.new(0, 0, 0, ListH())}, 0.25)
+                    --Utility:Tween(Tab, {CanvasSize = Tab.CanvasSize - UDim2.new(0, 0, 0, ListH())}, 0.25)
+                    --Utility:Tween(Section, {Size = Section.Size - UDim2.new(0, 0, 0, ListH())}, 0.25)
                 else
-                    Utility:Tween(Tab, {CanvasSize = Tab.CanvasSize - UDim2.new(0, 0, 0, 150)}, 0.25)
-                    Utility:Tween(Section, {Size = Section.Size - UDim2.new(0, 0, 0, 150)}, 0.25)
+                    --Utility:Tween(Tab, {CanvasSize = Tab.CanvasSize - UDim2.new(0, 0, 0, 150)}, 0.25)
+                    --Utility:Tween(Section, {Size = Section.Size - UDim2.new(0, 0, 0, 150)}, 0.25)
                 end
                 Debounce = true
                 task.wait(DebounceAmount)
@@ -7017,14 +7026,14 @@ end)
                     Utility:Tween(DropList, {Size = UDim2.new(0, 410, 0, ListH())}, 0.25)
                     Utility:Tween(DropdownFiller, {Size = UDim2.new(0, 410, 0, ListH() - 6)}, 0.25)
                     Utility:Tween(DropList, {CanvasSize = UDim2.new(0, 400, 0, ListH())}, 0.25)
-                    Utility:Tween(Tab, {CanvasSize = Tab.CanvasSize + UDim2.new(0, 0, 0, ListH())}, 0.25)
-                    Utility:Tween(Section, {Size = Section.Size + UDim2.new(0, 0, 0, ListH())}, 0.25)
+                    --Utility:Tween(Tab, {CanvasSize = Tab.CanvasSize + UDim2.new(0, 0, 0, ListH())}, 0.25)
+                    --Utility:Tween(Section, {Size = Section.Size + UDim2.new(0, 0, 0, ListH())}, 0.25)
                 else
                     Utility:Tween(DropList, {Size = UDim2.new(0, 410, 0, 150)}, 0.25)
                     Utility:Tween(DropList, {CanvasSize = UDim2.new(0, 400, 0, ListH())}, 0.25)
                     Utility:Tween(DropdownFiller, {Size = UDim2.new(0, 410, 0, 144)}, 0.25)
-                    Utility:Tween(Tab, {CanvasSize = Tab.CanvasSize + UDim2.new(0, 0, 0, 150)}, 0.25)
-                    Utility:Tween(Section, {Size = Section.Size + UDim2.new(0, 0, 0, 150)}, 0.25)
+                    --Utility:Tween(Tab, {CanvasSize = Tab.CanvasSize + UDim2.new(0, 0, 0, 150)}, 0.25)
+                    --Utility:Tween(Section, {Size = Section.Size + UDim2.new(0, 0, 0, 150)}, 0.25)
                 end
                 Utility:Tween(DropdownIcon, {Rotation = 90}, 0.25)
                 AutoScrollIntoView(DropList)
@@ -7108,11 +7117,11 @@ end)
             Config[Name] = Item
             Opened = false
             if #List <= 5 then
-                Utility:Tween(Tab, {CanvasSize = Tab.CanvasSize - UDim2.new(0, 0, 0, ListH())}, 0.25)
-                Utility:Tween(Section, {Size = Section.Size - UDim2.new(0, 0, 0, ListH())}, 0.25)
+               -- Utility:Tween(Tab, {CanvasSize = Tab.CanvasSize - UDim2.new(0, 0, 0, ListH())}, 0.25)
+               -- Utility:Tween(Section, {Size = Section.Size - UDim2.new(0, 0, 0, ListH())}, 0.25)
             else
-                Utility:Tween(Tab, {CanvasSize = Tab.CanvasSize - UDim2.new(0, 0, 0, 150)}, 0.25)
-                Utility:Tween(Section, {Size = Section.Size - UDim2.new(0, 0, 0, 150)}, 0.25)
+               -- Utility:Tween(Tab, {CanvasSize = Tab.CanvasSize - UDim2.new(0, 0, 0, 150)}, 0.25)
+               -- Utility:Tween(Section, {Size = Section.Size - UDim2.new(0, 0, 0, 150)}, 0.25)
             end
             Utility:Tween(DropdownFiller, {Size = UDim2.new(0, 410, 0, 0)}, 0.25)
             Utility:Tween(DropList, {Size = UDim2.new(0, 410, 0, 0)}, 0.25)
@@ -7196,11 +7205,11 @@ end
             Utility:Tween(DropList, {Size = UDim2.new(0, 410, 0, 0)}, 0.25)
             Utility:Tween(DropdownIcon, {Rotation = 270}, 0.25)
             if #List <= 5 then
-                Utility:Tween(Tab, {CanvasSize = Tab.CanvasSize - UDim2.new(0, 0, 0, ListH())}, 0.25)
-                Utility:Tween(Section, {Size = Section.Size - UDim2.new(0, 0, 0, ListH())}, 0.25)
+               -- Utility:Tween(Tab, {CanvasSize = Tab.CanvasSize - UDim2.new(0, 0, 0, ListH())}, 0.25)
+              --  Utility:Tween(Section, {Size = Section.Size - UDim2.new(0, 0, 0, ListH())}, 0.25)
             else
-                Utility:Tween(Tab, {CanvasSize = Tab.CanvasSize - UDim2.new(0, 0, 0, 150)}, 0.25)
-                Utility:Tween(Section, {Size = Section.Size - UDim2.new(0, 0, 0, 150)}, 0.25)
+               -- Utility:Tween(Tab, {CanvasSize = Tab.CanvasSize - UDim2.new(0, 0, 0, 150)}, 0.25)
+               -- Utility:Tween(Section, {Size = Section.Size - UDim2.new(0, 0, 0, 150)}, 0.25)
             end
             DropList.Visible = false
             DropdownFiller.Visible = false
@@ -7448,43 +7457,74 @@ end
                     ColorpickerPreview.BackgroundColor3 = FinalColor
                     Callback(FinalColor)
                 end
+---------------------------------------------
+                -- ColorpickerButton.MouseButton1Click:Connect(function()
+                --     if not Debounce then
+                --         if Opened then
+                --             Opened = false
+                --             Utility:Tween(ColorpickerFiller, {Size = UDim2.new(0, 410, 0, 0)}, 0.25)
+                --             Utility:Tween(RGBPicker, {Size = UDim2.new(0, 300, 0, 0)}, 0.25)
+                --             Utility:Tween(DarknessPicker, {Size = UDim2.new(0, 25, 0, 0)}, 0.25)
+                --             Utility:Tween(ColorpickerDropdown, {Size = UDim2.new(0, 410, 0, 0)}, 0.25)
+                --           --  Utility:Tween(Tab, {CanvasSize = Tab.CanvasSize - UDim2.new(0, 0, 0, 114)}, 0.25)
+                --          --   Utility:Tween(Section, {Size = Section.Size - UDim2.new(0, 0, 0, 114)}, 0.25)
+                --             UpdateSectionSize()
+                --             Debounce = true
+                --             task.wait(DebounceAmount)
+                --             Debounce = false
+                --             ColorpickerDropdown.Visible = false
+                --             ColorpickerFiller.Visible = false
+                --         else
+                --             Opened = true
+                --             ColorpickerFiller.Visible = true
+                --             ColorpickerDropdown.Visible = true
+                --            -- Utility:Tween(Tab, {CanvasSize = Tab.CanvasSize + UDim2.new(0, 0, 0, 114)}, 0.25)
+                --         --    Utility:Tween(Section, {Size = Section.Size + UDim2.new(0, 0, 0, 114)}, 0.25)
+                --             Utility:Tween(ColorpickerDropdown, {Size = UDim2.new(0, 410, 0, 114)}, 0.25)
+                --             Utility:Tween(RGBPicker, {Size = UDim2.new(0, 300, 0, 100)}, 0.25)
+                --             Utility:Tween(DarknessPicker, {Size = UDim2.new(0, 25, 0, 100)}, 0.25)
+                --             Utility:Tween(ColorpickerFiller, {Size = UDim2.new(0, 410, 0, 110)}, 0.25)
+                --             -----------------
+                --             AutoScrollIntoView(ColorpickerDropdown)
+                --             -----------------
+                --             UpdateSectionSize()
+                --             Debounce = true
+                --             task.wait(DebounceAmount)
+                --             Debounce = false
+                --         end
+                --     end
+                -- end)
 
-                ColorpickerButton.MouseButton1Click:Connect(function()
-                    if not Debounce then
-                        if Opened then
-                            Opened = false
-                            Utility:Tween(ColorpickerFiller, {Size = UDim2.new(0, 410, 0, 0)}, 0.25)
-                            Utility:Tween(RGBPicker, {Size = UDim2.new(0, 300, 0, 0)}, 0.25)
-                            Utility:Tween(DarknessPicker, {Size = UDim2.new(0, 25, 0, 0)}, 0.25)
-                            Utility:Tween(ColorpickerDropdown, {Size = UDim2.new(0, 410, 0, 0)}, 0.25)
-                            Utility:Tween(Tab, {CanvasSize = Tab.CanvasSize - UDim2.new(0, 0, 0, 114)}, 0.25)
-                            Utility:Tween(Section, {Size = Section.Size - UDim2.new(0, 0, 0, 114)}, 0.25)
-                            UpdateSectionSize()
-                            Debounce = true
-                            task.wait(DebounceAmount)
-                            Debounce = false
-                            ColorpickerDropdown.Visible = false
-                            ColorpickerFiller.Visible = false
-                        else
-                            Opened = true
-                            ColorpickerFiller.Visible = true
-                            ColorpickerDropdown.Visible = true
-                            Utility:Tween(Tab, {CanvasSize = Tab.CanvasSize + UDim2.new(0, 0, 0, 114)}, 0.25)
-                            Utility:Tween(Section, {Size = Section.Size + UDim2.new(0, 0, 0, 114)}, 0.25)
-                            Utility:Tween(ColorpickerDropdown, {Size = UDim2.new(0, 410, 0, 114)}, 0.25)
-                            Utility:Tween(RGBPicker, {Size = UDim2.new(0, 300, 0, 100)}, 0.25)
-                            Utility:Tween(DarknessPicker, {Size = UDim2.new(0, 25, 0, 100)}, 0.25)
-                            Utility:Tween(ColorpickerFiller, {Size = UDim2.new(0, 410, 0, 110)}, 0.25)
-                            -----------------
-                            AutoScrollIntoView(ColorpickerDropdown)
-                            -----------------
-                            UpdateSectionSize()
-                            Debounce = true
-                            task.wait(DebounceAmount)
-                            Debounce = false
-                        end
-                    end
-                end)
+
+                --------------------------------------------------------------
+
+ColorpickerButton.MouseButton1Click:Connect(function()
+    if Debounce then return end
+    Debounce = true
+    Opened = not Opened
+    if Opened then
+        ColorpickerFiller.Visible = true
+        ColorpickerDropdown.Visible = true
+        Utility:Tween(ColorpickerDropdown, {Size = UDim2.new(0, 410, 0, 114)}, 0.25)
+        Utility:Tween(RGBPicker, {Size = UDim2.new(0, 300, 0, 100)}, 0.25)
+        Utility:Tween(DarknessPicker, {Size = UDim2.new(0, 25, 0, 100)}, 0.25)
+        Utility:Tween(ColorpickerFiller, {Size = UDim2.new(0, 410, 0, 110)}, 0.25)
+        AutoScrollIntoView(ColorpickerDropdown)
+    else
+        Utility:Tween(ColorpickerDropdown, {Size = UDim2.new(0, 410, 0, 0)}, 0.25)
+        Utility:Tween(RGBPicker, {Size = UDim2.new(0, 300, 0, 0)}, 0.25)
+        Utility:Tween(DarknessPicker, {Size = UDim2.new(0, 25, 0, 0)}, 0.25)
+        Utility:Tween(ColorpickerFiller, {Size = UDim2.new(0, 410, 0, 0)}, 0.25)
+    end
+    task.wait(DebounceAmount)
+    if not Opened then
+        ColorpickerDropdown.Visible = false
+        ColorpickerFiller.Visible = false
+    end
+    Debounce = Debounce and false
+end)
+
+
 
                 ColorpickerHolder.MouseEnter:Connect(function()
                     Hovering = true
@@ -7768,8 +7808,8 @@ end
                             Utility:Tween(ImageFiller, {Size = UDim2.new(0, 410, 0, 0)}, 0.25)
                             Utility:Tween(ImageDropdown, {Size = UDim2.new(0, 410, 0, 0)}, 0.25)
                             Utility:Tween(ImageIcon, {ImageColor3 = Theme.SecondaryTextColor}, 0.25)
-                            Utility:Tween(Tab, {CanvasSize = Tab.CanvasSize - UDim2.new(0, 400, 0, ImageSize.Y.Offset + 10)}, 0.25)
-                            Utility:Tween(Section, {Size = Section.Size - UDim2.new(0, 400, 0, ImageSize.Y.Offset + 10)}, 0.25)
+                           -- Utility:Tween(Tab, {CanvasSize = Tab.CanvasSize - UDim2.new(0, 400, 0, ImageSize.Y.Offset + 10)}, 0.25)
+                          --  Utility:Tween(Section, {Size = Section.Size - UDim2.new(0, 400, 0, ImageSize.Y.Offset + 10)}, 0.25)
                             Utility:Tween(Image, {Size = UDim2.new(0, 410, 0, 0)}, 0.25)
                             UpdateImageCanvas()
                             UpdateSectionSize()
@@ -7784,8 +7824,8 @@ end
                             ImageDropdown.Visible = true
                             Utility:Tween(ImageDropdown, {Size = UDim2.new(0, 410, 0, ImageSize.Y.Offset + 10)}, 0.25)
                             Utility:Tween(ImageFiller, {Size = UDim2.new(0, 410, 0, ImageSize.Y.Offset + 10 - 6)}, 0.25)
-                            Utility:Tween(Tab, {CanvasSize = Tab.CanvasSize + UDim2.new(0, 0, 0, ImageSize.Y.Offset + 10)}, 0.25)
-                            Utility:Tween(Section, {Size = Section.Size + UDim2.new(0, 0, 0, ImageSize.Y.Offset + 10)}, 0.25)
+                           -- Utility:Tween(Tab, {CanvasSize = Tab.CanvasSize + UDim2.new(0, 0, 0, ImageSize.Y.Offset + 10)}, 0.25)
+                           -- Utility:Tween(Section, {Size = Section.Size + UDim2.new(0, 0, 0, ImageSize.Y.Offset + 10)}, 0.25)
                             Utility:Tween(Image, {Size = ImageSize}, 0.25)
                             UpdateImageCanvas()
                             UpdateSectionSize()
