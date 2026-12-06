@@ -1,0 +1,348 @@
+-- NoobLib: UI lib nhỏ thay cho lib "wizard" đã chết
+-- API: Library:NewWindow(title) -> Window
+--      Window:NewSection(name) -> Section
+--      Section:CreateButton(name, cb)
+--      Section:CreateToggle(name, cb, default)
+--      Section:CreateTextbox(name, cb)            -- cb(text) khi nhấn Enter / rời ô
+--      Section:CreateDropdown(name, list, defaultIndex, cb)
+--      Section:CreateLabel(text)
+-- Phím RightControl: ẩn / hiện UI
+
+local Library = {}
+
+local UserInputService = game:GetService("UserInputService")
+
+local THEME = {
+    bg = Color3.fromRGB(24, 24, 28),
+    top = Color3.fromRGB(36, 36, 44),
+    section = Color3.fromRGB(32, 32, 38),
+    item = Color3.fromRGB(46, 46, 56),
+    itemHover = Color3.fromRGB(60, 60, 74),
+    accent = Color3.fromRGB(0, 125, 255),
+    text = Color3.fromRGB(235, 235, 240),
+    sub = Color3.fromRGB(160, 160, 172),
+}
+
+local function new(class, props, children)
+    local o = Instance.new(class)
+    for k, v in pairs(props or {}) do o[k] = v end
+    for _, c in ipairs(children or {}) do c.Parent = o end
+    return o
+end
+
+local function corner(r)
+    return new("UICorner", { CornerRadius = UDim.new(0, r or 6) })
+end
+
+local function pad(p)
+    return new("UIPadding", {
+        PaddingTop = UDim.new(0, p), PaddingBottom = UDim.new(0, p),
+        PaddingLeft = UDim.new(0, p), PaddingRight = UDim.new(0, p),
+    })
+end
+
+local function list(padding)
+    return new("UIListLayout", {
+        Padding = UDim.new(0, padding or 4),
+        SortOrder = Enum.SortOrder.LayoutOrder,
+    })
+end
+
+-- chạy callback ở thread riêng, lỗi thì chỉ warn (callback có vòng lặp cũng không đứng UI)
+local function fire(cb, ...)
+    if type(cb) ~= "function" then return end
+    task.spawn(function(...)
+        local ok, err = pcall(cb, ...)
+        if not ok then warn("[NoobLib] " .. tostring(err)) end
+    end, ...)
+end
+
+local function hover(btn, normal, over)
+    btn.MouseEnter:Connect(function() btn.BackgroundColor3 = over end)
+    btn.MouseLeave:Connect(function() btn.BackgroundColor3 = normal end)
+end
+
+function Library:NewWindow(title)
+    local parent = (gethui and gethui()) or game:GetService("CoreGui")
+    local old = parent:FindFirstChild("NoobLib")
+    if old then old:Destroy() end
+
+    local gui = new("ScreenGui", {
+        Name = "NoobLib", ResetOnSpawn = false,
+        ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
+    })
+    if syn and syn.protect_gui then pcall(syn.protect_gui, gui) end
+    gui.Parent = parent
+
+    local main = new("Frame", {
+        Size = UDim2.fromOffset(300, 380),
+        Position = UDim2.new(0.5, -150, 0.5, -190),
+        BackgroundColor3 = THEME.bg, BorderSizePixel = 0, Parent = gui,
+    }, { corner(8) })
+
+    local top = new("Frame", {
+        Size = UDim2.new(1, 0, 0, 34),
+        BackgroundColor3 = THEME.top, BorderSizePixel = 0, Parent = main,
+    }, { corner(8) })
+
+    new("TextLabel", {
+        Size = UDim2.new(1, -70, 1, 0), Position = UDim2.fromOffset(10, 0),
+        BackgroundTransparency = 1, Text = tostring(title or "Window"),
+        TextColor3 = THEME.text, Font = Enum.Font.GothamBold, TextSize = 14,
+        TextXAlignment = Enum.TextXAlignment.Left, Parent = top,
+    })
+
+    local minBtn = new("TextButton", {
+        Size = UDim2.fromOffset(26, 22), Position = UDim2.new(1, -62, 0.5, -11),
+        BackgroundColor3 = THEME.item, Text = "-", TextColor3 = THEME.text,
+        Font = Enum.Font.GothamBold, TextSize = 16, Parent = top,
+    }, { corner(5) })
+    local closeBtn = new("TextButton", {
+        Size = UDim2.fromOffset(26, 22), Position = UDim2.new(1, -32, 0.5, -11),
+        BackgroundColor3 = Color3.fromRGB(190, 60, 60), Text = "X", TextColor3 = THEME.text,
+        Font = Enum.Font.GothamBold, TextSize = 13, Parent = top,
+    }, { corner(5) })
+
+    local body = new("ScrollingFrame", {
+        Size = UDim2.new(1, 0, 1, -34), Position = UDim2.fromOffset(0, 34),
+        BackgroundTransparency = 1, BorderSizePixel = 0,
+        ScrollBarThickness = 4, CanvasSize = UDim2.new(),
+        AutomaticCanvasSize = Enum.AutomaticSize.Y, Parent = main,
+    }, { list(6), pad(8) })
+
+    -- kéo cửa sổ
+    local dragging, dragStart, startPos
+    top.InputBegan:Connect(function(i)
+        if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
+            dragging, dragStart, startPos = true, i.Position, main.Position
+        end
+    end)
+    UserInputService.InputChanged:Connect(function(i)
+        if dragging and (i.UserInputType == Enum.UserInputType.MouseMovement or i.UserInputType == Enum.UserInputType.Touch) then
+            local d = i.Position - dragStart
+            main.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + d.X, startPos.Y.Scale, startPos.Y.Offset + d.Y)
+        end
+    end)
+    UserInputService.InputEnded:Connect(function(i)
+        if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
+            dragging = false
+        end
+    end)
+
+    local minimized = false
+    minBtn.MouseButton1Click:Connect(function()
+        minimized = not minimized
+        body.Visible = not minimized
+        main.Size = minimized and UDim2.fromOffset(300, 34) or UDim2.fromOffset(300, 380)
+    end)
+    closeBtn.MouseButton1Click:Connect(function() gui:Destroy() end)
+
+    UserInputService.InputBegan:Connect(function(i, gp)
+        if not gp and i.KeyCode == Enum.KeyCode.RightControl then
+            gui.Enabled = not gui.Enabled
+        end
+    end)
+
+    local Window = {}
+    local sectionOrder = 0
+
+    function Window:NewSection(name)
+        sectionOrder += 1
+        local frame = new("Frame", {
+            Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y,
+            BackgroundColor3 = THEME.section, BorderSizePixel = 0,
+            LayoutOrder = sectionOrder, Parent = body,
+        }, { corner(6), list(4), pad(6) })
+
+        local header = new("TextButton", {
+            Size = UDim2.new(1, 0, 0, 22), BackgroundTransparency = 1,
+            Text = "v  " .. tostring(name), TextColor3 = THEME.accent,
+            Font = Enum.Font.GothamBold, TextSize = 13,
+            TextXAlignment = Enum.TextXAlignment.Left, LayoutOrder = 0, Parent = frame,
+        })
+
+        local items, order, open = {}, 0, true
+        header.MouseButton1Click:Connect(function()
+            open = not open
+            header.Text = (open and "v  " or ">  ") .. tostring(name)
+            for _, it in ipairs(items) do it.Visible = open end
+        end)
+
+        local function add(inst)
+            order += 1
+            inst.LayoutOrder = order
+            inst.Parent = frame
+            inst.Visible = open
+            items[#items + 1] = inst
+            return inst
+        end
+
+        local Section = {}
+
+        function Section:CreateLabel(text)
+            local l = add(new("TextLabel", {
+                Size = UDim2.new(1, 0, 0, 20), BackgroundTransparency = 1,
+                Text = tostring(text), TextColor3 = THEME.sub,
+                Font = Enum.Font.Gotham, TextSize = 12,
+                TextXAlignment = Enum.TextXAlignment.Left,
+            }))
+            return { Set = function(_, t) l.Text = tostring(t) end }
+        end
+
+        function Section:CreateButton(text, cb)
+            local b = add(new("TextButton", {
+                Size = UDim2.new(1, 0, 0, 28), BackgroundColor3 = THEME.item,
+                Text = tostring(text), TextColor3 = THEME.text,
+                Font = Enum.Font.Gotham, TextSize = 13, AutoButtonColor = false,
+            }, { corner(5) }))
+            hover(b, THEME.item, THEME.itemHover)
+            b.MouseButton1Click:Connect(function() fire(cb) end)
+            return b
+        end
+
+        function Section:CreateToggle(text, cb, default)
+            local state = default == true
+            local b = add(new("TextButton", {
+                Size = UDim2.new(1, 0, 0, 28), BackgroundColor3 = THEME.item,
+                Text = "", AutoButtonColor = false,
+            }, { corner(5) }))
+            new("TextLabel", {
+                Size = UDim2.new(1, -50, 1, 0), Position = UDim2.fromOffset(8, 0),
+                BackgroundTransparency = 1, Text = tostring(text), TextColor3 = THEME.text,
+                Font = Enum.Font.Gotham, TextSize = 13,
+                TextXAlignment = Enum.TextXAlignment.Left, Parent = b,
+            })
+            local box = new("Frame", {
+                Size = UDim2.fromOffset(34, 16), Position = UDim2.new(1, -42, 0.5, -8),
+                BackgroundColor3 = THEME.top, BorderSizePixel = 0, Parent = b,
+            }, { corner(8) })
+            local dot = new("Frame", {
+                Size = UDim2.fromOffset(12, 12), Position = UDim2.fromOffset(2, 2),
+                BackgroundColor3 = THEME.sub, BorderSizePixel = 0, Parent = box,
+            }, { corner(6) })
+
+            local function render()
+                box.BackgroundColor3 = state and THEME.accent or THEME.top
+                dot.BackgroundColor3 = state and THEME.text or THEME.sub
+                dot.Position = state and UDim2.fromOffset(20, 2) or UDim2.fromOffset(2, 2)
+            end
+            render()
+
+            b.MouseButton1Click:Connect(function()
+                state = not state
+                render()
+                fire(cb, state)
+            end)
+            hover(b, THEME.item, THEME.itemHover)
+
+            return {
+                Set = function(_, v) state = v == true render() fire(cb, state) end,
+                Get = function() return state end,
+            }
+        end
+
+        function Section:CreateTextbox(text, cb)
+            local box = add(new("TextBox", {
+                Size = UDim2.new(1, 0, 0, 28), BackgroundColor3 = THEME.item,
+                Text = "", PlaceholderText = tostring(text),
+                PlaceholderColor3 = THEME.sub, TextColor3 = THEME.text,
+                Font = Enum.Font.Gotham, TextSize = 13, ClearTextOnFocus = false,
+            }, { corner(5), new("UIPadding", { PaddingLeft = UDim.new(0, 8), PaddingRight = UDim.new(0, 8) }) }))
+            box.TextXAlignment = Enum.TextXAlignment.Left
+            box.FocusLost:Connect(function() fire(cb, box.Text) end)
+            return {
+                Set = function(_, t) box.Text = tostring(t) end,
+                Get = function() return box.Text end,
+            }
+        end
+
+        function Section:CreateDropdown(text, options, default, cb)
+            options = options or {}
+            local current
+            local holder = add(new("Frame", {
+                Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y,
+                BackgroundTransparency = 1,
+            }, { list(3) }))
+
+            local btn = new("TextButton", {
+                Size = UDim2.new(1, 0, 0, 28), BackgroundColor3 = THEME.item,
+                Text = "", AutoButtonColor = false, LayoutOrder = 1, Parent = holder,
+            }, { corner(5) })
+            local label = new("TextLabel", {
+                Size = UDim2.new(1, -26, 1, 0), Position = UDim2.fromOffset(8, 0),
+                BackgroundTransparency = 1, TextColor3 = THEME.text,
+                Font = Enum.Font.Gotham, TextSize = 13,
+                TextXAlignment = Enum.TextXAlignment.Left,
+                TextTruncate = Enum.TextTruncate.AtEnd, Parent = btn,
+            })
+            new("TextLabel", {
+                Size = UDim2.fromOffset(18, 28), Position = UDim2.new(1, -22, 0, 0),
+                BackgroundTransparency = 1, Text = "v", TextColor3 = THEME.sub,
+                Font = Enum.Font.GothamBold, TextSize = 12, Parent = btn,
+            })
+            hover(btn, THEME.item, THEME.itemHover)
+
+            local listFrame = new("ScrollingFrame", {
+                Size = UDim2.new(1, 0, 0, 0), BackgroundColor3 = THEME.top,
+                BorderSizePixel = 0, ScrollBarThickness = 3, Visible = false,
+                CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y,
+                LayoutOrder = 2, Parent = holder,
+            }, { corner(5), list(2), pad(3) })
+
+            local function setValue(v, silent)
+                current = v
+                label.Text = tostring(text) .. ": " .. tostring(v)
+                if not silent then fire(cb, v) end
+            end
+
+            local function build()
+                for _, c in ipairs(listFrame:GetChildren()) do
+                    if c:IsA("TextButton") then c:Destroy() end
+                end
+                for i, opt in ipairs(options) do
+                    local o = new("TextButton", {
+                        Size = UDim2.new(1, -4, 0, 22), BackgroundColor3 = THEME.item,
+                        Text = tostring(opt), TextColor3 = THEME.text,
+                        Font = Enum.Font.Gotham, TextSize = 12, AutoButtonColor = false,
+                        LayoutOrder = i, Parent = listFrame,
+                    }, { corner(4) })
+                    hover(o, THEME.item, THEME.itemHover)
+                    o.MouseButton1Click:Connect(function()
+                        setValue(opt)
+                        listFrame.Visible = false
+                    end)
+                end
+                listFrame.Size = UDim2.new(1, 0, 0, math.min(#options, 5) * 24 + 6)
+            end
+            build()
+
+            btn.MouseButton1Click:Connect(function()
+                listFrame.Visible = not listFrame.Visible
+            end)
+
+            -- giá trị mặc định: gọi callback luôn để script có SelectedItem ngay từ đầu
+            if type(default) == "number" and options[default] ~= nil then
+                setValue(options[default])
+            elseif default ~= nil and table.find(options, default) then
+                setValue(default)
+            else
+                label.Text = tostring(text)
+            end
+
+            return {
+                Set = function(_, v) setValue(v) end,
+                Get = function() return current end,
+                Refresh = function(_, newList)
+                    options = newList or {}
+                    build()
+                end,
+            }
+        end
+
+        return Section
+    end
+
+    return Window
+end
+
+return Library
