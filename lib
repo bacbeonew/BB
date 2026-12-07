@@ -3786,16 +3786,7 @@ local MinimizeButton = Utility:Create('TextButton', {
     TabButtonHolder.ChildAdded:Connect(UpdateTabButtonHolderSize)
 
 
-    -- function UpdateTabButtonHolderSize()
-    --     local Sc = Main:FindFirstChild('MainScale')
-    --     local S = (Sc and Sc.Scale > 0) and Sc.Scale or 1
-    --     local ContentSize = TabButtonHolderListLayout.AbsoluteContentSize.Y / S
-    --     TabButtonHolder.CanvasSize = UDim2.new(0, 170, 0, ContentSize + 6)
-    -- end
-
-    -- -- layout đổi kích thước xong mới tính, không bị lệch 1 tab
-    -- TabButtonHolderListLayout:GetPropertyChangedSignal('AbsoluteContentSize'):Connect(UpdateTabButtonHolderSize)
-    -- UpdateTabButtonHolderSize()
+   
 
 
     if not ImprovePerformance then
