@@ -3785,10 +3785,6 @@ local MinimizeButton = Utility:Create('TextButton', {
     
     TabButtonHolder.ChildAdded:Connect(UpdateTabButtonHolderSize)
 
-
-   
-
-
     if not ImprovePerformance then
         task.spawn(function()
             while task.wait() do
