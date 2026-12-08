@@ -30,6 +30,8 @@ local UIName = "BBH | MyHub"
 local GAMES = {
     { Id = "doors", PlaceIds = { 6516141723, 6839171747 } },  -- sảnh, game chính
     -- { Id = "newgame", PlaceIds = { 1234567890 } },
+    { Id = "blitz", PlaceIds = { 13864667823, 13864661000, 14775231477  } },   -- Breaking Blitz (game chính; 2 id lobby để sau)
+
 }
 
 local CurrentGame = "other game"
@@ -41,6 +43,7 @@ for _, G in ipairs(GAMES) do
 end
 
 local IsDoors = CurrentGame == "doors"
+local IsBlitz = CurrentGame == "blitz"
 local ConfigPath = "BB/" .. CurrentGame
 
 
@@ -391,7 +394,9 @@ ServerSection:CreateButton("Server Hop", function()
         'Yes', function()
             task.spawn(function()
                 local Ok, Err = pcall(function()
-                    loadstring(game:HttpGet("https://raw.githubusercontent.com/LeoKholYt/roblox/main/lk_serverhop.lua"))()
+                    local module = loadstring(game:HttpGet"https://raw.githubusercontent.com/LeoKholYt/roblox/main/lk_serverhop.lua")()
+
+                    module:Teleport(game.PlaceId)
                 end)
                 if not Ok then Library:CreateBadNotification('Server Hop', 'Failed: ' .. tostring(Err), 5) end
             end)
@@ -543,6 +548,7 @@ local NoclipOn = false
 local NoclipSaved = setmetatable({}, { __mode = "k" })
 
 local FlyOn, FlySpeed = false, 3
+local SwimOn = false
 local FlyBV, FlyBG
 
 local AudioOn = false
@@ -597,25 +603,7 @@ local function RestoreCollide()
     table.clear(NoclipSaved)
 end
 
--- ===================== FLY (kiểu Sirius) =====================
-local function EnsureFlyMovers()
-    if FlyBV and FlyBV.Parent ~= nil or FlyBV then return end
-    FlyBV = Instance.new("BodyVelocity")
-    FlyBV.MaxForce = Vector3.one * 9e9
-    FlyBV.Velocity = Vector3.zero
-    FlyBG = Instance.new("BodyGyro")
-    FlyBG.MaxTorque = Vector3.one * 9e9
-    FlyBG.P = 9e4
-    local cam = workspace.CurrentCamera
-    if cam then FlyBG.CFrame = cam.CFrame.Rotation end
-end
 
-local function StopFly()
-    if FlyBV then FlyBV.Velocity = Vector3.zero FlyBV.Parent = nil end
-    if FlyBG then FlyBG.Parent = nil end
-    local h = GetHum()
-    if h then h.PlatformStand = false end
-end
 
 -- ===================== GLOBAL AUDIO =====================
 -- Âm thanh của hub (nhạc mp3, noti, sfx) nằm trong SoundService và được tạo SAU khi script chạy.
@@ -1071,6 +1059,9 @@ EspFolder.Parent = (gethui and gethui()) or CoreGui
 local EspNameMode = 'Display name'    -- 'Display name' | 'Username' | 'Both' | 'Off'
 local EspTracerOn = false
 local EspTracerFrom = 'Bottom'        -- 'Bottom' | 'Center' | 'Top'
+local ESP_HL_LIMIT = 30      -- số viền tối đa (Roblox giới hạn ~31)
+local ESP_DIST_CAP = 5000    -- slider kéo tới mức này = không giới hạn
+local EspMaxDist = ESP_DIST_CAP
 local EspExtra = {}                   -- [player] = { Bill, Name, Dist, Line }
 local HasDrawing = (typeof(Drawing) == 'table' or type(Drawing) == 'table') and Drawing.new ~= nil
 
@@ -1159,30 +1150,38 @@ Track(Players.PlayerRemoving:Connect(function(p)
 end))
 
 -- cập nhật tên, khoảng cách, tracer mỗi frame
+-- cập nhật tên, khoảng cách, tracer, viền mỗi frame
 Track(RunService.RenderStepped:Connect(function()
     local cam = workspace.CurrentCamera
     if not cam then return end
     local myRoot = GetRoot()
+    local origin = myRoot and myRoot.Position or cam.CFrame.Position
+    local Limit = (EspMaxDist >= ESP_DIST_CAP) and math.huge or EspMaxDist
     local vp = cam.ViewportSize
     local From = (EspTracerFrom == 'Top' and Vector2.new(vp.X / 2, 0))
         or (EspTracerFrom == 'Center' and Vector2.new(vp.X / 2, vp.Y / 2))
         or Vector2.new(vp.X / 2, vp.Y)
 
+    local Near = {}
     for p, E in pairs(EspExtra) do
         local c = p.Character
         local root = c and (c:FindFirstChild("HumanoidRootPart") or c.PrimaryPart)
-        local show = EspOn and root ~= nil
+        local Dist = root and (root.Position - origin).Magnitude or math.huge
+        local show = EspOn and root ~= nil and Dist <= Limit
 
-        -- tên + khoảng cách
         E.Bill.Enabled = show
         if show then
+            Near[#Near + 1] = { P = p, D = Dist, C = c }
             E.Bill.Adornee = c:FindFirstChild("Head") or root
             E.Name.Visible = EspNameMode ~= 'Off'
-            E.Name.Text = EspNameText(p)
-            local Dist = myRoot and math.floor((root.Position - myRoot.Position).Magnitude + 0.5) or 0
-            E.Dist.Text = Dist .. ' studs'
-            E.Name.TextColor3 = EspColor
-            E.Dist.TextColor3 = EspColor
+            local NameText = EspNameText(p)
+            if E.Name.Text ~= NameText then E.Name.Text = NameText end
+            local DistText = math.floor(Dist + 0.5) .. ' studs'
+            if E.Dist.Text ~= DistText then E.Dist.Text = DistText end
+            if E.Name.TextColor3 ~= EspColor then
+                E.Name.TextColor3 = EspColor
+                E.Dist.TextColor3 = EspColor
+            end
         end
 
         -- tracer
@@ -1198,6 +1197,22 @@ Track(RunService.RenderStepped:Connect(function()
                 end
             end
             E.Line.Visible = Vis
+        end
+    end
+
+    -- viền: chỉ ESP_HL_LIMIT người gần nhất, gán lại Adornee mỗi frame
+    table.sort(Near, function(A, B) return A.D < B.D end)
+    local Allowed = {}
+    for i = 1, math.min(#Near, ESP_HL_LIMIT) do
+        Allowed[Near[i].P] = Near[i].C
+    end
+    for p, h in pairs(EspObjs) do
+        local c = Allowed[p]
+        if c then
+            if h.Adornee ~= c then h.Adornee = c end
+            if not h.Enabled then h.Enabled = true end
+        elseif h.Enabled then
+            h.Enabled = false
         end
     end
 end))
@@ -1323,61 +1338,440 @@ end))
 
 
 -- ===================== FLY =====================
-local function StopFly()
-    if FlyBV then pcall(function() FlyBV:Destroy() end) FlyBV = nil end
-    if FlyBG then pcall(function() FlyBG:Destroy() end) FlyBG = nil end
-    local h = GetHum()
-    if h then h.PlatformStand = false end
+local FLY_TILT = 18          -- độ nghiêng tối đa (độ) khi bay ngang / lùi
+local FLY_R6_DROP = 1        -- hạ animation R6 xuống bao nhiêu stud (tăng = thấp hơn)
+local FLY_FOV_TOTAL = 120    -- FOV tổng khi fly speed = 25
+local FlyFovTarget, FlyFovCur, FlyFovActive = 0, 0, false
+local FlyFace, FlyLeanP, FlyLeanR = nil, 0, 0
+local VehOff            -- lệch hướng giữa xe và camera lúc bắt đầu bay
+
+
+local VehParts, VehTimer = {}, 0
+local function VehNoclip(seat)
+    local AR = seat and seat.AssemblyRootPart
+    if not AR then return end
+    for _, p in ipairs(AR:GetConnectedParts(true)) do
+        if p:IsA("BasePart") and p.CanCollide and VehParts[p] == nil then
+            VehParts[p] = true
+            p.CanCollide = false
+        end
+    end
+end
+local function VehRestore()
+    for p in pairs(VehParts) do
+        if p.Parent then p.CanCollide = true end
+    end
+    table.clear(VehParts)
 end
 
-Track(RunService.Heartbeat:Connect(function()
-    if not FlyOn then return end
+
+local FLY_SOUND_ID = 596046130
+local FlyVol = 2.5
+local FlySound
+
+local FLY_WIND_ID = 5813077875
+local FlyWindVol = 4          -- âm lượng gió khi bay (tối đa 10)
+local FlyWindPitch = 1.25     -- tần số: cao hơn 1 = chói hơn
+local FlyWind
+local FlyWindCur = 0
+
+local function StartFlySound()
+    if not FlySound or not FlySound.Parent then
+        FlySound = Instance.new("Sound")
+        FlySound.Name = "BBH_FlySound"
+        FlySound.SoundId = "rbxassetid://" .. FLY_SOUND_ID
+        FlySound.Looped = true
+        FlySound.Parent = SoundService
+    end
+    FlySound.Volume = FlyVol
+    if not FlySound.IsPlaying then FlySound:Play() end
+
+    if not FlyWind or not FlyWind.Parent then
+        FlyWind = Instance.new("Sound")
+        FlyWind.Name = "BBH_FlyWind"
+        FlyWind.SoundId = "rbxassetid://" .. FLY_WIND_ID
+        FlyWind.Looped = true
+        FlyWind.Volume = 0
+        FlyWind.PlaybackSpeed = FlyWindPitch
+        FlyWind.Parent = SoundService
+    end
+    if not FlyWind.IsPlaying then FlyWind:Play() end
+end
+
+local function StopFlySound()
+    if FlySound then
+        pcall(function() FlySound:Stop() FlySound:Destroy() end)
+        FlySound = nil
+    end
+    if FlyWind then
+        pcall(function() FlyWind:Stop() FlyWind:Destroy() end)
+        FlyWind = nil
+    end
+    FlyWindCur = 0
+end
+
+local function StartFlySound()
+    if not FlySound or not FlySound.Parent then
+        FlySound = Instance.new("Sound")
+        FlySound.Name = "BBH_FlySound"
+        FlySound.SoundId = "rbxassetid://" .. FLY_SOUND_ID
+        FlySound.Looped = true
+        FlySound.Parent = SoundService
+    end
+    FlySound.Volume = FlyVol
+    if not FlySound.IsPlaying then FlySound:Play() end
+end
+
+local function StopFlySound()
+    if FlySound then
+        pcall(function() FlySound:Stop() FlySound:Destroy() end)
+        FlySound = nil
+    end
+end
+
+local FlyAnim = {
+    On = true, Hum = nil, Idle = nil, Move = nil, State = nil,
+    Joint = nil, JointC0 = nil,
+    Ids = {
+        R15 = { Idle = 77529400769588, Move = 132105268936736 },
+        R6  = { Idle = 313762630, Move = 46196309 },
+    },
+}
+
+function FlyAnim.Load(hum, Id)
+    local Loader = hum:FindFirstChildOfClass('Animator') or hum
+    local A = Instance.new('Animation')
+    A.AnimationId = 'rbxassetid://' .. string.format('%.0f', Id)
+    local Ok, T = pcall(Loader.LoadAnimation, Loader, A)
+    if not Ok or not T then return nil end
+    T.Priority = Enum.AnimationPriority.Action
+    T.Looped = true
+    return T
+end
+
+-- R6: hạ thân xuống chỉ khi đứng lơ lửng (Idle), bay đi (Move) thì trả lại
+function FlyAnim.SetDrop(hum, On)
+    if hum.RigType ~= Enum.HumanoidRigType.R6 then return end
+    if not FlyAnim.Joint then
+        local root = hum.Parent and hum.Parent:FindFirstChild('HumanoidRootPart')
+        local J = root and root:FindFirstChild('RootJoint')
+        if not (J and J:IsA('Motor6D')) then return end
+        FlyAnim.Joint, FlyAnim.JointC0 = J, J.C0
+    end
+    local J = FlyAnim.Joint
+    if not J.Parent then return end
+    J.C0 = On and (CFrame.new(0, -FLY_R6_DROP, 0) * FlyAnim.JointC0) or FlyAnim.JointC0
+end
+
+function FlyAnim.Raise()
+    local J = FlyAnim.Joint
+    if J and J.Parent and FlyAnim.JointC0 then J.C0 = FlyAnim.JointC0 end
+    FlyAnim.Joint, FlyAnim.JointC0 = nil, nil
+end
+
+function FlyAnim.Stop()
+    for _, K in ipairs({ 'Idle', 'Move' }) do
+        if FlyAnim[K] then pcall(function() FlyAnim[K]:Stop(0.2) end) end
+    end
+    FlyAnim.Raise()
+    FlyAnim.Hum, FlyAnim.Idle, FlyAnim.Move, FlyAnim.State = nil, nil, nil, nil
+end
+
+-- Moving = true: đang bay thẳng về trước | false: lơ lửng / bay hướng khác
+function FlyAnim.Update(hum, Moving)
+    if not FlyAnim.On then
+        if FlyAnim.Hum then FlyAnim.Stop() end
+        return
+    end
+    if FlyAnim.Hum ~= hum then
+        FlyAnim.Stop()
+        local Set = (hum.RigType == Enum.HumanoidRigType.R6) and FlyAnim.Ids.R6 or FlyAnim.Ids.R15
+        FlyAnim.Hum = hum
+        FlyAnim.Idle = FlyAnim.Load(hum, Set.Idle)
+        FlyAnim.Move = FlyAnim.Load(hum, Set.Move)
+        
+    end
+
+    local Want = Moving and 'Move' or 'Idle'
+    local On = FlyAnim[Want]
+    local Off = FlyAnim[Moving and 'Idle' or 'Move']
+    if FlyAnim.State == Want and (not On or On.IsPlaying) then return end
+    FlyAnim.State = Want
+    FlyAnim.SetDrop(hum, not Moving)     -- THÊM: Idle thì hạ, Move thì trả lại
+
+    if Off and Off.IsPlaying then Off:Stop(0.25) end
+    if On and not On.IsPlaying then On:Play(0.25) end
+end
+
+-- local function StopFly()
+--     if FlyBV then pcall(function() FlyBV:Destroy() end) FlyBV = nil end
+--     if FlyBG then pcall(function() FlyBG:Destroy() end) FlyBG = nil end
+--     FlyAnim.Stop()
+--     StopFlySound()  
+--     FlyFace, FlyLeanP, FlyLeanR, FlyFovTarget = nil, 0, 0, 0
+--     local h = GetHum()
+--     if h then
+--         h.PlatformStand = false
+--         h:ChangeState(Enum.HumanoidStateType.Freefall)
+--     end
+-- end
+local function StopFly()
+    -- lấy part đang được điều khiển (nhân vật hoặc cả chiếc xe) TRƯỚC khi xóa
+    local Target = FlyBV and FlyBV.Parent
+    local root = GetRoot()
+
+    if FlyBV then pcall(function() FlyBV:Destroy() end) FlyBV = nil end
+    if FlyBG then pcall(function() FlyBG:Destroy() end) FlyBG = nil end
+    FlyAnim.Stop()
+    StopFlySound()
+    FlyFace, FlyLeanP, FlyLeanR, FlyFovTarget, VehOff = nil, 0, 0, 0, nil
+
+    -- triệt tiêu vận tốc để không bị hất bay
+    local function Zero()
+        for _, P in ipairs({ Target, root }) do
+            if P and P.Parent then
+                P.AssemblyLinearVelocity = Vector3.zero
+                P.AssemblyAngularVelocity = Vector3.zero
+            end
+        end
+    end
+    Zero()
+    task.spawn(function()              -- vài frame sau physics có thể còn dư vận tốc
+        for _ = 1, 4 do
+            RunService.Heartbeat:Wait()
+            Zero()
+        end
+    end)
+
+    VehRestore()
+    local h = GetHum()
+    if h then
+        pcall(function() h:SetStateEnabled(Enum.HumanoidStateType.Seated, true) end)
+        h.PlatformStand = false
+        if not h.SeatPart then
+            -- thoát khỏi PlatformStanding để bật lại tiếng bước chân
+            h:ChangeState(Enum.HumanoidStateType.GettingUp)
+            task.delay(0.1, function()
+                local h2 = GetHum()
+                if h2 and not h2.SeatPart and not FlyOn then
+                    h2:ChangeState(h2.FloorMaterial ~= Enum.Material.Air
+                        and Enum.HumanoidStateType.Running
+                        or Enum.HumanoidStateType.Freefall)
+                end
+            end)
+        end
+    end
+end
+-- Track(RunService.Heartbeat:Connect(function(dt)
+--     if not FlyOn then FlyFovTarget = 0 return end
+--     local root, hum = GetRoot(), GetHum()
+--     local cam = workspace.CurrentCamera
+--     if not (root and hum and cam) or hum.Health <= 0 then return end
+
+--     if FlyBV and FlyBV.Parent ~= root then pcall(function() FlyBV:Destroy() end) FlyBV = nil end
+--     if FlyBG and FlyBG.Parent ~= root then pcall(function() FlyBG:Destroy() end) FlyBG = nil end
+--     if not FlyBV then
+--         FlyBV = Instance.new("BodyVelocity")
+--         FlyBV.MaxForce = Vector3.one * 9e9
+--         FlyBV.P = 1e5
+--         FlyBV.Velocity = Vector3.zero
+--         FlyBV.Parent = root
+--     end
+--     if not FlyBG then
+--         FlyBG = Instance.new("BodyGyro")
+--         FlyBG.MaxTorque = Vector3.one * 9e9
+--         FlyBG.P = 9e4
+--         FlyBG.CFrame = CFrame.new(Vector3.zero, root.CFrame.LookVector * Vector3.new(1, 0, 1))
+--         FlyBG.Parent = root
+--     end
+--     hum.PlatformStand = true
+--     StartFlySound() 
+
+--     local cf = cam.CFrame
+--     local look = cf.LookVector
+--     local flat = Vector3.new(look.X, 0, look.Z)
+--     local hasFlat = flat.Magnitude > 0.01
+
+--     local vel = Vector3.zero
+--     if not UserInputService:GetFocusedTextBox() then
+--         local K = Enum.KeyCode
+--         if UserInputService:IsKeyDown(K.W) then vel += look end
+--         if UserInputService:IsKeyDown(K.S) then vel -= look end
+--         if UserInputService:IsKeyDown(K.D) then vel += cf.RightVector end
+--         if UserInputService:IsKeyDown(K.A) then vel -= cf.RightVector end
+--         if UserInputService:IsKeyDown(K.Space) then vel += Vector3.yAxis end
+--     end
+--     if vel == Vector3.zero and hum.MoveDirection.Magnitude > 0 then
+--         local md = hum.MoveDirection
+--         vel = md
+--         if hasFlat then vel += Vector3.new(0, look.Y * md:Dot(flat.Unit), 0) end
+--     end
+--     if vel.Magnitude > 0 then vel = vel.Unit end
+
+--     -- hướng người: đuổi theo camera, đứng yên thì quay chậm, đang bay thì nhanh hơn
+--     if not FlyFace then
+--         FlyFace = root.CFrame.LookVector * Vector3.new(1, 0, 1)
+--         FlyFace = FlyFace.Magnitude > 0.01 and FlyFace.Unit or (hasFlat and flat.Unit or Vector3.new(0, 0, -1))
+--     end
+--     local camFace = hasFlat and flat.Unit or FlyFace
+--     local Rate = vel.Magnitude > 0.1 and 12 or 3.5
+--     FlyFace = FlyFace:Lerp(camFace, 1 - math.exp(-Rate * dt))
+--     FlyFace = FlyFace.Magnitude > 0.05 and FlyFace.Unit or camFace
+
+--     -- chỉ tính "bay thẳng" khi hướng bay (ngang) gần trùng hướng nhìn
+--     local hv = Vector3.new(vel.X, 0, vel.Z)
+--     local Forward = hv.Magnitude > 0.1 and hv.Unit:Dot(camFace) > 0.6
+--     FlyAnim.Update(hum, Forward)
+
+--     -- nghiêng người theo hướng bay (so với hướng người đang quay)
+--     local FaceCF = CFrame.lookAt(Vector3.zero, FlyFace)
+--     local Lv = FaceCF:VectorToObjectSpace(hv)
+--     local TP = math.rad(Lv.Z * FLY_TILT)          -- Lv.Z < 0 = bay tới -> chúi nhẹ về trước
+--     local TR = math.rad(-Lv.X * FLY_TILT)         -- sang phải -> nghiêng phải
+--     local K = 1 - math.exp(-8 * dt)
+--     FlyLeanP += (TP - FlyLeanP) * K
+--     FlyLeanR += (TR - FlyLeanR) * K
+
+--     FlyBV.Velocity = vel * FlySpeed * 45
+--     FlyBG.CFrame = FaceCF * CFrame.Angles(FlyLeanP, 0, FlyLeanR)
+
+--     -- FlyFovTarget lưu tỉ lệ 0..1 theo fly speed (25 = full), khối BBHFov sẽ đổi ra độ FOV
+--     FlyFovTarget = Forward and math.clamp(FlySpeed / 25, 0, 1) or 0
+
+--     -- gió: chỉ to lên khi đang di chuyển, bay nhanh thì to hơn
+--     local WindGoal = (vel.Magnitude > 0.1) and (FlyWindVol * (0.4 + 0.6 * math.clamp(FlySpeed / 25, 0, 1))) or 0
+--     FlyWindCur += (WindGoal - FlyWindCur) * (1 - math.exp(-6 * dt))
+--     if FlyWind then FlyWind.Volume = FlyWindCur end
+-- end))
+
+Track(RunService.Heartbeat:Connect(function(dt)
+    if not FlyOn then FlyFovTarget = 0 return end
     local root, hum = GetRoot(), GetHum()
     local cam = workspace.CurrentCamera
-    if not (root and hum and cam) then return end
+    if not (root and hum and cam) or hum.Health <= 0 then return end
 
-    -- chết / respawn: bộ đẩy cũ mất theo nhân vật -> tạo lại
-    if FlyBV and FlyBV.Parent ~= root then pcall(function() FlyBV:Destroy() end) FlyBV = nil end
-    if FlyBG and FlyBG.Parent ~= root then pcall(function() FlyBG:Destroy() end) FlyBG = nil end
+    -- đang ngồi ghế không cố định -> bay cả chiếc xe; ghế bị Anchored thì tự đứng dậy
+        -- kiểu V8: luôn gắn lực vào HumanoidRootPart, người hàn vào ghế nên kéo cả xe
+    local seat = hum.SeatPart
+    local Target = root
+    if seat then
+        local AR = seat.AssemblyRootPart
+        if AR and AR.Anchored then      -- ghế cố định thì đứng dậy
+            hum.Sit = false
+            seat = nil
+        end
+    end
+
+    if FlyBV and FlyBV.Parent ~= Target then pcall(function() FlyBV:Destroy() end) FlyBV = nil end
+    if FlyBG and FlyBG.Parent ~= Target then pcall(function() FlyBG:Destroy() end) FlyBG = nil end
     if not FlyBV then
         FlyBV = Instance.new("BodyVelocity")
         FlyBV.MaxForce = Vector3.one * 9e9
         FlyBV.P = 1e5
         FlyBV.Velocity = Vector3.zero
-        FlyBV.Parent = root
+        FlyBV.Parent = Target
     end
     if not FlyBG then
         FlyBG = Instance.new("BodyGyro")
         FlyBG.MaxTorque = Vector3.one * 9e9
         FlyBG.P = 9e4
-        FlyBG.CFrame = root.CFrame
-        FlyBG.Parent = root
+        FlyBG.CFrame = Target.CFrame.Rotation
+        FlyBG.Parent = Target
     end
-    hum.PlatformStand = true
+    -- kiểu V8: chỉ bật PlatformStand khi chưa ngồi, không ép liên tục lúc đang ngồi
+    if not seat and not hum.PlatformStand then
+        hum.PlatformStand = true
+    end
+
+
+
+    -- tắt tiếng bước chân khi bay
+    local RunSnd = root:FindFirstChild("Running")
+    if RunSnd and RunSnd:IsA("Sound") and RunSnd.Playing then
+        RunSnd.Playing = false
+    end
+
+
+    if seat then
+        VehTimer += dt
+        if VehTimer >= 0.3 then VehTimer = 0 VehNoclip(seat) end
+    elseif next(VehParts) then
+        VehRestore()
+    end
+    StartFlySound()
 
     local cf = cam.CFrame
+    local look = cf.LookVector
+    local flat = Vector3.new(look.X, 0, look.Z)
+    local hasFlat = flat.Magnitude > 0.01
+
     local vel = Vector3.zero
     if not UserInputService:GetFocusedTextBox() then
         local K = Enum.KeyCode
-        if UserInputService:IsKeyDown(K.W) then vel += cf.LookVector end
-        if UserInputService:IsKeyDown(K.S) then vel -= cf.LookVector end
+        if UserInputService:IsKeyDown(K.W) then vel += look end
+        if UserInputService:IsKeyDown(K.S) then vel -= look end
         if UserInputService:IsKeyDown(K.D) then vel += cf.RightVector end
         if UserInputService:IsKeyDown(K.A) then vel -= cf.RightVector end
         if UserInputService:IsKeyDown(K.Space) then vel += Vector3.yAxis end
     end
     if vel == Vector3.zero and hum.MoveDirection.Magnitude > 0 then
-        vel = hum.MoveDirection          -- điện thoại / tay cầm
+        local md = hum.MoveDirection
+        vel = md
+        if hasFlat then vel += Vector3.new(0, look.Y * md:Dot(flat.Unit), 0) end
     end
-    if vel.Magnitude > 0 then vel = vel.Unit end   -- đi chéo không nhanh hơn đi thẳng
+    if vel.Magnitude > 0 then vel = vel.Unit end
 
-    -- đặt thẳng vận tốc: thả phím là đứng yên ngay, không trôi
+    if not FlyFace then
+        FlyFace = root.CFrame.LookVector * Vector3.new(1, 0, 1)
+        FlyFace = FlyFace.Magnitude > 0.01 and FlyFace.Unit or (hasFlat and flat.Unit or Vector3.new(0, 0, -1))
+    end
+    local camFace = hasFlat and flat.Unit or FlyFace
+    local Rate = vel.Magnitude > 0.1 and 12 or 3.5
+    FlyFace = FlyFace:Lerp(camFace, 1 - math.exp(-Rate * dt))
+    FlyFace = FlyFace.Magnitude > 0.05 and FlyFace.Unit or camFace
+
+    local hv = Vector3.new(vel.X, 0, vel.Z)
+    local Forward = hv.Magnitude > 0.1 and hv.Unit:Dot(camFace) > 0.6
+
+    -- animation bay chỉ dùng khi không ngồi
+    if seat then
+        if FlyAnim.Hum then FlyAnim.Stop() end
+    else
+        FlyAnim.Update(hum, Forward)
+    end
+
+    local FaceCF = CFrame.lookAt(Vector3.zero, FlyFace)
+
+    if seat then
+        -- ngồi: chỉ xoay ngang (yaw) theo camera, không chúi lên/xuống, không nghiêng
+        -- lệch hướng giữa người và xe tính 1 lần lúc bắt đầu ngồi
+        if not VehOff then
+            local rootLook = root.CFrame.LookVector
+            local camFlat = hasFlat and flat.Unit or rootLook
+            local rootFlat = Vector3.new(rootLook.X, 0, rootLook.Z)
+            rootFlat = rootFlat.Magnitude > 0.01 and rootFlat.Unit or camFlat
+            VehOff = CFrame.lookAt(Vector3.zero, camFlat):Inverse() * CFrame.lookAt(Vector3.zero, rootFlat)
+        end
+        local yawCF = CFrame.lookAt(Vector3.zero, hasFlat and flat.Unit or FlyFace)
+        FlyBG.CFrame = yawCF * VehOff
+    else
+        local Lv = FaceCF:VectorToObjectSpace(hv)
+        local TP = math.rad(Lv.Z * FLY_TILT)
+        local TR = math.rad(-Lv.X * FLY_TILT)
+        local K = 1 - math.exp(-8 * dt)
+        FlyLeanP += (TP - FlyLeanP) * K
+        FlyLeanR += (TR - FlyLeanR) * K
+        FlyBG.CFrame = FaceCF * CFrame.Angles(FlyLeanP, 0, FlyLeanR)
+    end
+
     FlyBV.Velocity = vel * FlySpeed * 45
-    -- người luôn quay theo hướng camera
-    FlyBG.CFrame = cf.Rotation
+
+    FlyFovTarget = Forward and math.clamp(FlySpeed / 25, 0, 1) or 0
+
+    local WindGoal = (vel.Magnitude > 0.1) and (FlyWindVol * (0.4 + 0.6 * math.clamp(FlySpeed / 25, 0, 1))) or 0
+    FlyWindCur += (WindGoal - FlyWindCur) * (1 - math.exp(-6 * dt))
+    if FlyWind then FlyWind.Volume = FlyWindCur end
 end))
-
-
-
 -- ===================== CAMERA: FOV + ZOOM =====================
 local FovOn = false
 local FovDefault = (workspace.CurrentCamera and workspace.CurrentCamera.FieldOfView) or 70
@@ -1386,10 +1780,23 @@ local ZoomDefault = Player.CameraMaxZoomDistance      -- giá trị zoom tối �
 local ZoomVal = ZoomDefault
 
 pcall(RunService.UnbindFromRenderStep, RunService, "BBHFov")
-RunService:BindToRenderStep("BBHFov", Enum.RenderPriority.Last.Value, function()
+RunService:BindToRenderStep("BBHFov", Enum.RenderPriority.Last.Value, function(dt)
     local cam = workspace.CurrentCamera
-    if FovOn and cam and cam.FieldOfView ~= FovVal then cam.FieldOfView = FovVal end
-    -- game hay đặt lại zoom nên ép lại nếu đang nới rộng
+    if cam then
+        local Base = FovOn and FovVal or FovDefault
+        local Goal = FlyFovTarget * math.max(0, FLY_FOV_TOTAL - Base)   -- độ FOV cộng thêm
+        FlyFovCur += (Goal - FlyFovCur) * (1 - math.exp(-6 * dt))
+        if FlyFovCur > 0.05 then
+            FlyFovActive = true
+            cam.FieldOfView = Base + FlyFovCur
+        else
+            if FlyFovActive then
+                FlyFovActive, FlyFovCur = false, 0
+                if not FovOn then cam.FieldOfView = FovDefault end
+            end
+            if FovOn and cam.FieldOfView ~= FovVal then cam.FieldOfView = FovVal end
+        end
+    end
     if ZoomVal > ZoomDefault and Player.CameraMaxZoomDistance ~= ZoomVal then
         Player.CameraMaxZoomDistance = ZoomVal
     end
@@ -2245,13 +2652,15 @@ function BuildAnimationTab(Tab)
 end
 end)()
 -- ===================== SWIM =====================
-local SwimOn = false
+
 
 local function SetSwimStates(Enabled)
     local h = GetHum()
     if not h then return end
     for _, st in ipairs(Enum.HumanoidStateType:GetEnumItems()) do
-        if st ~= Enum.HumanoidStateType.None and st ~= Enum.HumanoidStateType.Dead then
+        if st ~= Enum.HumanoidStateType.None
+        and st ~= Enum.HumanoidStateType.Dead
+        and st ~= Enum.HumanoidStateType.Swimming then
             pcall(function() h:SetStateEnabled(st, Enabled) end)
         end
     end
@@ -2278,16 +2687,381 @@ end
 
 Track(RunService.Heartbeat:Connect(function()
     if not SwimOn then return end
-    local h, root = GetHum(), GetRoot()
-    if not (h and root) then return end
+    local h, root, cam = GetHum(), GetRoot(), workspace.CurrentCamera
+    if not (h and root and cam) then return end
     if workspace.Gravity ~= 0 then workspace.Gravity = 0 end
     if h:GetState() ~= Enum.HumanoidStateType.Swimming then
         h:ChangeState(Enum.HumanoidStateType.Swimming)
     end
-    -- thả phím thì đứng yên giữa không trung
-    local moving = h.MoveDirection.Magnitude > 0 or UserInputService:IsKeyDown(Enum.KeyCode.Space)
-    if not moving then root.AssemblyLinearVelocity = Vector3.zero end
+
+    local speed = h.WalkSpeed
+    local dir = h.MoveDirection
+    local vel = dir * speed
+
+    local look = cam.CFrame.LookVector
+    local flat = Vector3.new(look.X, 0, look.Z)
+    if dir.Magnitude > 0 and flat.Magnitude > 0.01 then
+        local fwd = dir:Dot(flat.Unit)
+        vel += Vector3.new(0, look.Y * fwd * speed, 0)
+    end
+
+    if not UserInputService:GetFocusedTextBox() then
+        if UserInputService:IsKeyDown(Enum.KeyCode.Space) then vel += Vector3.new(0, speed, 0) end
+        if UserInputService:IsKeyDown(Enum.KeyCode.LeftControl) then vel -= Vector3.new(0, speed, 0) end
+    end
+
+    root.AssemblyLinearVelocity = vel
 end))
+
+
+
+
+
+
+
+
+
+
+-- ===================== AIM =====================
+-- V = bật/tắt. Bật: khóa người gần TÂM MÀN HÌNH nhất trong vòng tròn, khóa cứng tới khi tắt / mục tiêu chết / thoát
+local Aim = { On = false, Part = 'Head', Mode = 'Lock camera', Radius = 120,
+              Show = false, Team = false, Wall = false, Smooth = 0, Target = nil,
+              Color = Color3.fromRGB(255, 255, 255), Alpha = 0 }   -- Alpha: 0 = rõ, 0.95 = gần trong suốt
+
+do
+    local Gui = Instance.new('ScreenGui')
+    Gui.Name = 'BBH_AimCircle'
+    Gui.IgnoreGuiInset = true
+    Gui.ResetOnSpawn = false
+    Gui.DisplayOrder = 999
+    Gui.Parent = (gethui and gethui()) or CoreGui
+
+    local Circle = Instance.new('Frame')
+    Circle.AnchorPoint = Vector2.new(0.5, 0.5)
+    Circle.BackgroundTransparency = 1
+    Circle.BorderSizePixel = 0
+    Circle.Visible = false
+    Circle.Parent = Gui
+    local Cr = Instance.new('UICorner')
+    Cr.CornerRadius = UDim.new(1, 0)
+    Cr.Parent = Circle
+    local St = Instance.new('UIStroke')
+    St.Color = Color3.fromRGB(255, 255, 255)
+    St.Thickness = 1.5
+    St.Parent = Circle
+    -- viền quanh người đang bị khóa (cùng màu vòng aim)
+    local Hl = Instance.new('Highlight')
+    Hl.Name = 'BBH_AimTarget'
+    Hl.FillTransparency = 1                       -- chỉ viền, không tô
+    Hl.OutlineTransparency = 0
+    Hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+    Hl.Enabled = false
+    Hl.Parent = Gui
+
+
+    local Rotated = false
+    local function Release()
+        if Rotated then
+            Rotated = false
+            local h = GetHum()
+            if h then h.AutoRotate = true end
+        end
+    end
+
+    local function GetPart(char)
+        if Aim.Part == 'Head' then return char:FindFirstChild('Head') end
+        return char:FindFirstChild('UpperTorso') or char:FindFirstChild('Torso')
+            or char:FindFirstChild('HumanoidRootPart')
+    end
+
+    -- trả về character nếu người đó còn sống và còn trong server
+    local function Alive(p)
+        local c = p and p.Parent == Players and p.Character
+        local h = c and c:FindFirstChildOfClass('Humanoid')
+        if h and h.Health > 0 and GetPart(c) then return c end
+        return nil
+    end
+
+    local function Center(cam)
+        local vp = cam.ViewportSize
+        return Vector2.new(vp.X / 2, vp.Y / 2)
+    end
+
+    local function Avatar(p)
+        return 'rbxthumb://type=AvatarHeadShot&id=' .. p.UserId .. '&w=150&h=150'
+    end
+
+    -- tìm người gần tâm màn hình nhất trong vòng tròn
+    local function FindTarget(cam)
+        local center = Center(cam)
+        local Best, BestD
+        for _, p in ipairs(Players:GetPlayers()) do
+            if p ~= Player and not (Aim.Team and p.Team ~= nil and p.Team == Player.Team) then
+                local c = Alive(p)
+                local part = c and GetPart(c)
+                if part then
+                    local sp, on = cam:WorldToViewportPoint(part.Position)
+                    if on then
+                        local d = (Vector2.new(sp.X, sp.Y) - center).Magnitude
+                        if d <= Aim.Radius and (not BestD or d < BestD) then
+                            local Ok = true
+                            if Aim.Wall then
+                                local rp = RaycastParams.new()
+                                rp.FilterType = Enum.RaycastFilterType.Exclude
+                                rp.FilterDescendantsInstances = { Player.Character, c }
+                                local o = cam.CFrame.Position
+                                Ok = workspace:Raycast(o, part.Position - o, rp) == nil
+                            end
+                            if Ok then Best, BestD = p, d end
+                        end
+                    end
+                end
+            end
+        end
+        return Best
+    end
+
+    local function LockOn(p)
+        Aim.Target = p
+        pcall(function()
+            Library:CreateNotification('Aim locked', p.DisplayName .. ' (@' .. p.Name .. ')', 3, Avatar(p))
+        end)
+    end
+
+    -- gọi khi bấm V bật
+    function Aim.TryLock()
+        local cam = workspace.CurrentCamera
+        local p = cam and FindTarget(cam)
+        if p then
+            LockOn(p)
+        else
+            pcall(function()
+                Library:CreateNotification('Aim', 'Chưa có ai trong vòng tâm, đưa tâm vào người để khóa.', 3)
+            end)
+        end
+    end
+
+    -- gọi khi tắt (Silent = không thông báo)
+    function Aim.Unlock(Silent)
+        local Old = Aim.Target
+        Aim.Target = nil
+        Release()
+        if Old and not Silent then
+            pcall(function()
+                Library:CreateNotification('Aim', 'Đã bỏ khóa ' .. Old.DisplayName, 2, Avatar(Old))
+            end)
+        end
+    end
+
+    pcall(RunService.UnbindFromRenderStep, RunService, 'BBHAim')
+    RunService:BindToRenderStep('BBHAim', Enum.RenderPriority.Camera.Value + 1, function()
+        local cam = workspace.CurrentCamera
+        if not cam then return end
+
+        -- đang khóa ai -> ẩn vòng, hiện viền quanh người đó
+        local Locked = Aim.Target and Aim.Target.Character
+        Circle.Visible = Aim.Show and not Locked
+        if Circle.Visible then
+            local c = Center(cam)
+            Circle.Position = UDim2.fromOffset(c.X, c.Y)
+            Circle.Size = UDim2.fromOffset(Aim.Radius * 2, Aim.Radius * 2)
+            St.Color = Aim.Color
+            St.Transparency = Aim.Alpha
+        end
+        if Locked then
+            if Hl.Adornee ~= Locked then Hl.Adornee = Locked end
+            Hl.OutlineColor = Aim.Color
+            Hl.Enabled = true
+        elseif Hl.Enabled then
+            Hl.Enabled = false
+            Hl.Adornee = nil
+        end
+
+        local hum = GetHum()
+        if not Aim.On or not hum or hum.Health <= 0 then
+            if Aim.Target or Rotated then Aim.Unlock(true) end
+            return
+        end
+
+        -- mục tiêu chết / thoát -> bỏ khóa, báo
+        if Aim.Target and not Alive(Aim.Target) then
+            local Old = Aim.Target
+            Aim.Target = nil
+            Release()
+            pcall(function()
+                Library:CreateBadNotification('Aim', 'Mất mục tiêu: ' .. Old.DisplayName, 3)
+            end)
+        end
+
+        -- đang bật mà chưa có ai -> chờ ai vào vòng tâm thì khóa
+        if not Aim.Target then
+            local p = FindTarget(cam)
+            if not p then return end
+            LockOn(p)
+        end
+
+        local part = GetPart(Aim.Target.Character)
+        if not part then return end
+
+        if Aim.Mode == 'Lock camera' then
+            Release()
+            local goal = CFrame.lookAt(cam.CFrame.Position, part.Position)
+            local alpha = math.clamp(1 - Aim.Smooth / 100, 0.05, 1)
+            cam.CFrame = cam.CFrame:Lerp(goal, alpha)
+        else
+            local root = GetRoot()
+            if not root then return end
+            hum.AutoRotate = false
+            Rotated = true
+            local pos, tp = root.Position, part.Position
+            root.CFrame = CFrame.lookAt(pos, Vector3.new(tp.X, pos.Y, tp.Z))
+        end
+    end)
+
+    function Aim.Cleanup()
+        Aim.On = false
+        Aim.Target = nil
+        pcall(RunService.UnbindFromRenderStep, RunService, 'BBHAim')
+        Release()
+        pcall(function() Gui:Destroy() end)
+    end
+end
+
+
+
+-- ===================== CLICK TELEPORT =====================
+-- Bật toggle: click chuột trái (PC) hoặc chạm (điện thoại) vào đâu thì tele tới đó
+local Tp = { On = false, Max = 500 }
+do
+    local Rp = RaycastParams.new()
+    Rp.FilterType = Enum.RaycastFilterType.Exclude
+
+    local function TeleportTo(Ray)
+        local char, root, hum = Player.Character, GetRoot(), GetHum()
+        if not (char and root and hum) or hum.Health <= 0 then return end
+
+        Rp.FilterDescendantsInstances = { char }
+        local Hit = workspace:Raycast(Ray.Origin, Ray.Direction * 5000, Rp)
+        if not Hit then return end
+
+        local Dist = math.floor((Hit.Position - root.Position).Magnitude + 0.5)
+        if Dist > Tp.Max then
+            pcall(function()
+                Library:CreateBadNotification('Click teleport', 'Quá xa: ' .. Dist .. ' / ' .. Tp.Max .. ' studs', 2)
+            end)
+            return
+        end
+
+        -- chiều cao để chân chạm đất, không lún
+        local Up = (hum.RigType == Enum.HumanoidRigType.R6) and 3 or (hum.HipHeight + root.Size.Y / 2)
+        local Pos
+        if Hit.Normal.Y > 0.5 then
+            Pos = Hit.Position + Vector3.new(0, Up + 0.5, 0)          -- click xuống sàn
+        else
+            Pos = Hit.Position + Hit.Normal * 2 + Vector3.new(0, 1, 0) -- click vào tường: đứng sát tường
+        end
+
+        local Cf = CFrame.new(Pos) * root.CFrame.Rotation               -- giữ hướng đang nhìn
+        root.AssemblyLinearVelocity = Vector3.zero
+        root.CFrame = Cf
+        if SinkSaved then SinkSaved = Cf end      -- đang Invisible thì không bị kéo ngược về chỗ cũ
+    end
+
+    -- PC: chuột trái (click lên UI thì bỏ qua)
+    Track(UserInputService.InputBegan:Connect(function(Input, Processed)
+        if not Tp.On or Processed then return end
+        if Input.UserInputType ~= Enum.UserInputType.MouseButton1 then return end
+        local cam = workspace.CurrentCamera
+        if not cam then return end
+        local M = UserInputService:GetMouseLocation()
+        TeleportTo(cam:ViewportPointToRay(M.X, M.Y))
+    end))
+
+    -- điện thoại: chạm 1 cái (kéo camera / joystick thì không tính)
+    Track(UserInputService.TouchTap:Connect(function(Positions, Processed)
+        if not Tp.On or Processed then return end
+        local cam, P = workspace.CurrentCamera, Positions[1]
+        if cam and P then TeleportTo(cam:ScreenPointToRay(P.X, P.Y)) end
+    end))
+end
+
+
+
+
+
+
+-- ===================== X-RAY =====================
+local Xray = { On = false, Alpha = 0.6, Parts = setmetatable({}, { __mode = 'k' }), Conn = nil, Token = 0 }
+do
+    -- part thuộc model có Humanoid (người chơi / NPC) thì bỏ qua
+    local function IsCharacterPart(p)
+        local a = p.Parent
+        while a and a ~= workspace do
+            if a:FindFirstChildOfClass('Humanoid') then return true end
+            a = a.Parent
+        end
+        return false
+    end
+
+    local function Apply(p)
+        if not p:IsA('BasePart') or p:IsA('Terrain') then return end
+        local cam = workspace.CurrentCamera
+        if cam and p:IsDescendantOf(cam) then return end
+        if IsCharacterPart(p) then return end
+        Xray.Parts[p] = true
+        p.LocalTransparencyModifier = Xray.Alpha     -- khối Transparency = 1 vẫn vô hình
+    end
+
+    function Xray.Enable()
+        Xray.On = true
+        if Xray.Conn then Xray.Conn:Disconnect() end
+        Xray.Conn = workspace.DescendantAdded:Connect(function(d)
+            if not Xray.On then return end
+            task.defer(function()
+                if d.Parent and Xray.On then Apply(d) end
+            end)
+        end)
+        task.spawn(function()      -- quét map theo từng đợt cho đỡ giật
+            for i, d in ipairs(workspace:GetDescendants()) do
+                if not Xray.On then return end
+                Apply(d)
+                if i % 3000 == 0 then task.wait() end
+            end
+        end)
+    end
+
+    -- kéo slider liên tục thì chỉ áp lần cuối (tránh lag)
+    function Xray.SetAlpha(v)
+        Xray.Alpha = v
+        Xray.Token += 1
+        local My = Xray.Token
+        task.delay(0.1, function()
+            if My ~= Xray.Token or not Xray.On then return end
+            for p in pairs(Xray.Parts) do
+                if p.Parent then p.LocalTransparencyModifier = Xray.Alpha end
+            end
+        end)
+    end
+
+    function Xray.Disable()
+        Xray.On = false
+        if Xray.Conn then Xray.Conn:Disconnect() Xray.Conn = nil end
+        for p in pairs(Xray.Parts) do
+            if p.Parent then p.LocalTransparencyModifier = 0 end
+        end
+        table.clear(Xray.Parts)
+    end
+end
+
+
+
+
+
+
+
+
+
+
 
 -- ===================== DỌN KHI UNLOAD =====================
 env.MyHubGeneralCleanup = function()
@@ -2301,7 +3075,11 @@ env.MyHubGeneralCleanup = function()
     SpeedOn, JumpOn, GravOn = false, false, false
     NoclipOn, FlyOn, GodOn, AudioOn, DayOn, FbOn, EspOn = false, false, false, false, false, false, false
     DayReady = false
+    Tp.On = false
+    if env.BBHBlitz and env.BBHBlitz.Cleanup then pcall(env.BBHBlitz.Cleanup) end    
+    Xray.Disable()
     StopEmote()
+    Aim.Cleanup()
     AnimSpeedOn = false
     ResetAnimations()
 
@@ -2407,9 +3185,31 @@ local function BuildLocalTab(Tab)
 
     MoveSec:CreateSlider('Fly speed', 1, 25, FlySpeed, BLUE, function(v) FlySpeed = v end)
 
+    MoveSec:CreateSlider('Fly sound volume', 0, 10, FlyVol, BLUE, function(v)
+        FlyVol = v
+        if FlySound then FlySound.Volume = v end
+    end, { Tooltip = '0 = tắt tiếng bay, 10 = to nhất' })
+
     MoveSec:CreateToggle('Infinite Jump', false, BLUE, 0.25, function(v)
         InfJumpOn = v
     end, { Tooltip = 'Nhấn / giữ Space để nhảy liên tục trên không', Keybind = 'J' })
+
+    MoveSec:CreateToggle('Fly animation', true, BLUE, 0.25, function(v)
+        FlyAnim.On = v
+        if not v then FlyAnim.Stop() end
+    end, { Tooltip = 'Animation khi bay (R15: Levitation, R6: Flying)' })    
+
+    MoveSec:CreateToggle('Click teleport', false, BLUE, 0.25, function(v)
+        Tp.On = v
+    end, { Tooltip = 'Bật rồi click chuột trái / chạm vào đâu là tele tới đó' })
+    Library:IgnoreConfig('Click teleport')
+
+    MoveSec:CreateSlider('Teleport max distance', 10, 2000, Tp.Max, BLUE, function(v)
+        Tp.Max = v
+    end, { Tooltip = 'Click xa hơn mức này thì không tele (báo đỏ)' })
+
+
+
 
     local SwimToggle
     SwimToggle = MoveSec:CreateToggle('Swim', false, BLUE, 0.25, function(v)
@@ -2512,12 +3312,15 @@ local function BuildVisualTab(Tab)
     local EspSec = PlayersGroup:CreateSection('ESP')
 
     EspSec:CreateToggleColor('ESP players', false, EspColor, 0.25, function(v)
-        EspOn = v
-        for _, h in pairs(EspObjs) do h.Enabled = v end
+        EspOn = v                      -- viền/tên do vòng lặp tự bật/tắt
     end, function(c)
         EspColor = c
         for _, h in pairs(EspObjs) do StyleEsp(h) end
     end)
+
+    EspSec:CreateSlider('ESP max distance', 50, ESP_DIST_CAP, ESP_DIST_CAP, BLUE, function(v)
+        EspMaxDist = v
+    end, { Tooltip = 'Chỉ ESP người trong tầm này. Kéo hết cỡ = không giới hạn' })
 
     EspSec:CreateDropdown('ESP name', { 'Display name', 'Username', 'Both', 'Off' }, 'Display name', 0.25, function(v)
         EspNameMode = v
@@ -2533,6 +3336,76 @@ local function BuildVisualTab(Tab)
     EspSec:CreateDropdown('Tracer origin', { 'Bottom', 'Center', 'Top' }, 'Bottom', 0.25, function(v)
         EspTracerFrom = v
     end)
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+    -- ---------- AIM (trái, dưới ESP) ----------
+    local AimGroup = Tab:CreateGroup('Aim', 'Left', false)
+
+    local AimSec = AimGroup:CreateSection('Target')
+    AimSec:CreateToggle('Aim', false, BLUE, 0.25, function(v)
+        Aim.On = v
+        if v then Aim.TryLock() else Aim.Unlock() end
+    end, { Tooltip = 'Bấm V: khóa người gần tâm màn hình nhất. Bấm lại để bỏ khóa', Keybind = 'V' })
+
+    AimSec:CreateDropdown('Aim position', { 'Head', 'Body' }, 'Head', 0.25, function(v)
+        Aim.Part = v
+    end)
+
+    AimSec:CreateDropdown('Aim mode', { 'Lock camera', 'Lock direction' }, 'Lock camera', 0.25, function(v)
+        Aim.Mode = v
+    end)
+
+    AimSec:CreateSlider('Aim smooth', 0, 95, 0, BLUE, function(v) Aim.Smooth = v end,
+        { Tooltip = '0 = khóa cứng, càng cao càng mượt (chỉ Lock camera)' })
+
+    local AimRadSec = AimGroup:CreateSection('Radius')
+    -- AimRadSec:CreateToggle('Show aim radius', false, BLUE, 0.25, function(v) Aim.Show = v end,
+    --     { Tooltip = 'Hiện vòng tròn aim quanh con trỏ chuột' })
+    -- AimRadSec:CreateSlider('Aim radius', 20, 500, 120, BLUE, function(v) Aim.Radius = v end)
+
+    AimRadSec:CreateToggleColor('Show aim radius', false, Aim.Color, 0.25, function(v)
+        Aim.Show = v
+    end, function(c)
+        Aim.Color = c                 -- đổi màu vòng + màu viền mục tiêu
+    end)
+
+    AimRadSec:CreateSlider('Aim radius', 20, 500, 120, BLUE, function(v) Aim.Radius = v end)
+
+    AimRadSec:CreateSlider('Aim radius transparency', 0, 95, 0, BLUE, function(v)
+        Aim.Alpha = v / 100
+    end, { Tooltip = '0 = rõ nhất, 95 = gần như trong suốt' })
+
+
+
+    local AimOptSec = AimGroup:CreateSection('Options')
+    AimOptSec:CreateToggle('Aim team check', false, BLUE, 0.25, function(v) Aim.Team = v end,
+        { Tooltip = 'Bỏ qua người cùng team' })
+    AimOptSec:CreateToggle('Aim wall check', false, BLUE, 0.25, function(v) Aim.Wall = v end,
+        { Tooltip = 'Bỏ qua người bị tường che' })
+
+
+
+
+
+
+
+
+
+
+
 
 
 
@@ -2555,6 +3428,16 @@ local function BuildVisualTab(Tab)
             end
         end
     end, { Tooltip = 'Bật = đảo ngày <-> đêm, tắt = trả lại giờ gốc' })
+
+
+    WorldSec:CreateToggle('X-Ray', false, BLUE, 0.25, function(v)
+        if v then Xray.Enable() else Xray.Disable() end
+    end, { Tooltip = 'Nhìn xuyên tường. Người chơi / NPC và khối đang tàng hình giữ nguyên' })
+
+    WorldSec:CreateSlider('X-Ray transparency', 10, 95, 60, BLUE, function(v)
+        Xray.SetAlpha(v / 100)
+    end, { Tooltip = 'Độ mờ của khối khi bật X-Ray (cao = trong hơn)' })
+
 
 --     WorldSec:CreateToggleColor('Full Bright', false, FbColor, 0.25, function(v)
 --         FbOn = v
@@ -2628,6 +3511,7 @@ if not IsDoors then
         Vector2.new(0, 0), Vector2.new(0, 0)
     )
     BuildLocalTab(LocalTab)
+
     BuildVisualTab(VisualTab)
     local AnimTab = Window:CreateTab(
         'animation', false, 'rbxassetid://9405928221',
@@ -2638,7 +3522,564 @@ if not IsDoors then
 end
 -- ===================== HẾT LOCAL + VISUAL =====================
 
+-- ===================== BREAKING BLITZ (phần 2: game chính) =====================
+local function BuildBlitz()
+    local RS = game:GetService('ReplicatedStorage')
+    local Events = RS:WaitForChild('Events', 10)
+    if not Events then
+        Library:CreateBadNotification('Blitz', 'Không tìm thấy Events của game.', 5)
+        return
+    end
 
+    local WS = workspace
+    local ICON = 'rbxassetid://16538185173'
+    -- local S = { Alive = true, SemiGod = false, NoSlip = false, Food = 1, Damage = 5, Item = 'Med Kit' }
+    local S = { Alive = true, SemiGod = false, NoSlip = false, Food = 1, Damage = 5,
+                Item = 'Med Kit', HealSelfWait = 0.1, HealAllWait = 3 }    
+
+    env.BBHBlitz = S
+
+    -- hook 1 lần duy nhất: Semi-Godmode (chặn trừ năng lượng) + Remove Slipping (chặn IceSlip)
+    if hookmetamethod and getnamecallmethod and not env.BBHBlitzHook then
+        env.BBHBlitzHook = true
+        local old
+        old = hookmetamethod(game, '__namecall', function(self, ...)
+            local St = env.BBHBlitz
+            if St and St.Alive and typeof(self) == 'Instance' and getnamecallmethod() == 'FireServer' then
+                local n = self.Name
+                if n == 'Energy' and St.SemiGod then
+                    local a = { ... }
+                    if type(a[1]) == 'number' and a[1] < 0 then a[1] = 0 end
+                    return old(self, unpack(a))
+                elseif n == 'IceSlip' and St.NoSlip then
+                    return
+                end
+            end
+            return old(self, ...)
+        end)
+    end
+
+    -- ---------- hàm dùng chung ----------
+    local function GetRootP() return GetRoot() end
+    local function TeleportTo(cf)
+        local r = GetRootP()
+        if r then r.CFrame = cf end
+    end
+
+    local function Btn(Sec, Name, Fn, Opt)
+        Sec:CreateButton(Name, function()
+            local Ok, Err = pcall(Fn)
+            if not Ok then Library:CreateBadNotification(Name, tostring(Err):sub(1, 90), 4) end
+        end)
+    end
+
+    -- local function Loop(Key, Wait, Fn)
+    --     return function(v)
+    --         S[Key] = v
+    --         if not v then return end
+    --         task.spawn(function()
+    --             while S[Key] and S.Alive do
+    --                 pcall(Fn)
+    --                 task.wait(Wait)
+    --             end
+    --         end)
+    --     end
+    -- end
+
+
+    -- Wait có thể là số cố định hoặc 1 hàm trả về số (để slider đổi được lúc đang chạy)
+    local function Loop(Key, Wait, Fn)
+        return function(v)
+            S[Key] = v
+            if not v then return end
+            task.spawn(function()
+                while S[Key] and S.Alive do
+                    pcall(Fn)
+                    task.wait(type(Wait) == 'function' and Wait() or Wait)
+                end
+            end)
+        end
+    end
+
+
+
+
+
+    local function UnequipAll()
+        local c = Player.Character
+        if not c then return end
+        for _, v in ipairs(c:GetChildren()) do
+            if v:IsA('Tool') then v.Parent = Player.Backpack end
+        end
+    end
+
+    local function EquipAll()
+        local c = Player.Character
+        if not c then return end
+        for _, v in ipairs(Player.Backpack:GetChildren()) do
+            if v:IsA('Tool') then v.Parent = c end
+        end
+    end
+
+    local function GiveItem(Item)
+        if Item == 'Armor' then
+            Events.Vending:FireServer(3, 'Armor2', 'Armor', Player.Name, 1)
+        elseif Item == 'Crowbar 1' or Item == 'Crowbar 2' or Item == 'Bat' or Item == 'Pitchfork'
+            or Item == 'Hammer' or Item == 'Wrench' or Item == 'Broom' then
+            Events.Vending:FireServer(3, (Item:gsub(' ', '')), 'Weapons', Player.Name, 1)
+        else
+            Events.GiveTool:FireServer((Item:gsub(' ', '')))
+        end
+    end
+
+    local function NoteItem()      -- vật phẩm mà tờ note đang yêu cầu
+        local Out = {}
+        local Note = Player.PlayerGui.Assets.Note.Note.Note
+        for _, v in ipairs(Note:GetChildren()) do
+            if v.Name:match('Circle') and v.Visible then
+                Out[#Out + 1] = (v.Name:gsub('Circle', ''))
+            end
+        end
+        return Out
+    end
+
+    local function GetBestTool()
+        for _, n in ipairs(NoteItem()) do GiveItem(n) end
+    end
+
+    local function Train(Ability) Events.RainbowWhatStat:FireServer(Ability) end
+
+    local function GiveAll()
+        GetBestTool()
+        task.wait(0.1)
+        GiveItem('Armor')
+        task.wait(0.1)
+        for _ = 1, 5 do Train('Speed') Train('Strength') end
+        task.wait(0.1)
+        UnequipAll()
+        for _ = 1, 15 do GiveItem('Gold Pizza') task.wait(0.05) end
+    end
+
+    local function HealYourself()
+        GiveItem('Pizza')
+        Events.Energy:FireServer(25, 'Pizza')
+    end
+
+    local function HealAll()
+        UnequipAll()
+        task.wait(0.2)
+        GiveItem('Golden Apple')
+        task.wait(0.5)
+        Player.Backpack:WaitForChild('GoldenApple', 5).Parent = Player.Character
+        task.wait(0.5)
+        Events.HealTheNoobs:FireServer()
+    end
+
+    local function EachEnemy(Fn)
+        for _, fname in ipairs({ 'BadGuys', 'BadGuysBoss', 'BadGuysFront' }) do
+            local f = WS:FindFirstChild(fname)
+            if f then
+                for _, v in ipairs(f:GetChildren()) do pcall(Fn, v) end
+            end
+        end
+    end
+
+    local function KillEnemies()
+        EachEnemy(function(v) Events.HitBadguy:FireServer(v, 64.8, 4) end)
+        local Pizza = WS:FindFirstChild('BadGuyPizza', true)
+        if Pizza then Events.HitBadguy:FireServer(Pizza, 64.8, 4) end
+        local Brute = WS:FindFirstChild('BadGuyBrute')
+        if Brute then Events.HitBadguy:FireServer(Brute, 64.8, 4) end
+    end
+
+    local function BreakEnemies()
+        EachEnemy(function(v)
+            local h = v:FindFirstChild('Humanoid', true)
+            if h then h.Health = 0 end
+        end)
+    end
+
+    local function BringEnemies()
+        local r = GetRootP()
+        if not r then return end
+        EachEnemy(function(v)
+            v.HumanoidRootPart.Anchored = true
+            v.HumanoidRootPart.CFrame = r.CFrame * CFrame.new(0, 0, -4)
+        end)
+    end
+
+    local function UnanchorEnemies()
+        EachEnemy(function(v) v.HumanoidRootPart.Anchored = false end)
+    end
+
+    local function CollectCash()
+        local r = GetRootP()
+        if not (r and firetouchinterest) then return end
+        for _, v in ipairs(WS:GetChildren()) do
+            if v.Name == 'Part' and v:FindFirstChild('TouchInterest') and v:FindFirstChild('Weld') and v.Transparency == 1 then
+                firetouchinterest(v, r, 0)
+            end
+        end
+    end
+
+    local function GetDog()
+        for _, n in ipairs(NoteItem()) do
+            GiveItem(n)
+            task.wait(0.1)
+            Player.Backpack:WaitForChild(n, 5).Parent = Player.Character
+            TeleportTo(CFrame.new(-257.56839, 29.4499969, -910.452637))
+            task.wait(0.5)
+            Events.CatFed:FireServer(n)
+        end
+        task.wait(2)
+        for _ = 1, 3 do
+            TeleportTo(CFrame.new(-203.533081, 35.4500484, -790.901428))
+            task.wait(0.1)
+        end
+    end
+
+    local function GetAgent()
+        GiveItem('Louise')
+        task.wait(0.1)
+        Player.Backpack:WaitForChild('Louise', 5).Parent = Player.Character
+        Events.LouiseGive:FireServer(2)
+    end
+
+    local function GetUncle()
+        GiveItem('Key')
+        task.wait(0.1)
+        Player.Backpack:WaitForChild('Key', 5).Parent = Player.Character
+        task.wait(0.5)
+        Events.KeyEvent:FireServer()
+    end
+
+    local function GetOutsideItems()
+        TeleportTo(CFrame.new(-199.240555, 30.0009422, -790.182739))
+        for _, v in ipairs(WS.OutsideParts:GetChildren()) do
+            if v:FindFirstChild('ClickDetector') then fireclickdetector(v.ClickDetector) end
+        end
+    end
+
+    local function SetMud(On)
+        local Bog = WS:FindFirstChild('BogArea')
+        Bog = Bog and Bog:FindFirstChild('Bog')
+        if not Bog then return end
+        for _, v in ipairs(Bog:GetDescendants()) do
+            if v.Name == 'Mud' and v:IsA('Part') then v.CanTouch = not On end
+        end
+    end
+
+    local function SetWind(On)
+        local w = WS:FindFirstChild('WavePart')
+        if w then w.CanTouch = not On end
+    end
+
+    local function HiddenEsp(On)
+        local H = WS:FindFirstChild('Hidden')
+        if not H then return end
+        for _, v in ipairs(H:GetChildren()) do
+            local old = v:FindFirstChild('BBH_Hidden')
+            if On and not old then
+                local h = Instance.new('Highlight')
+                h.Name = 'BBH_Hidden'
+                h.FillColor = Color3.fromRGB(255, 0, 255)
+                h.OutlineColor = Color3.fromRGB(0, 0, 255)
+                h.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+                h.Parent = v
+            elseif not On and old then
+                old:Destroy()
+            end
+        end
+    end
+
+    local ItemsTable = {
+        'Crowbar 1', 'Crowbar 2', 'Bat', 'Pitchfork', 'Hammer', 'Wrench', 'Broom', 'Armor', 'Med Kit',
+        'Key', 'Gold Key', 'Louise', 'Lollipop', 'Chips', 'Golden Apple', 'Pizza', 'Gold Pizza',
+        'Rainbow Pizza', 'Rainbow Pizza Box', 'Book', 'Phone', 'Cookie', 'Apple', 'Bloxy Cola',
+        'Expired Bloxy Cola', 'Bottle', 'Ladder', 'Battery',
+    }
+
+    -- dọn khi unload
+    function S.Cleanup()
+        S.Alive = false
+        pcall(function() if S.Hail then S.Hail.Parent = WS S.Hail = nil end end)
+        pcall(SetMud, false)
+        pcall(SetWind, false)
+        pcall(HiddenEsp, false)
+        pcall(UnanchorEnemies)
+    end
+
+    -- toàn bộ nút của game không lưu vào config (nhiều nút loop / nguy hiểm)
+    Library:SetConfigScope(false)
+
+    -- ======================= TAB: OVERPOWERED =======================
+    local TabO = Window:CreateTab('break 2', false, ICON, Vector2.new(0, 0), Vector2.new(0, 0))
+
+    -- local GItems = TabO:CreateGroup('Items', 'Left', false)
+    -- local SecItem = GItems:CreateSection('Item Giver')
+    -- SecItem:CreateParagraph('Note', 'Lấy / spam nhiều lần 1 loại vật phẩm có thể làm vật phẩm bị lỗi. Nên lấy 1 cái mỗi lần.')
+    -- SecItem:CreateDropdown('Item', ItemsTable, 'Med Kit', 0.25, function(v)
+    --     S.Item = v
+    --     if v == 'Book' or v == 'Phone' then
+    --         Library:CreateNotification('Warning', v .. ' chỉ dùng được khi bạn sở hữu gamepass tương ứng.', 5)
+    --     end
+    -- end)
+    -- Btn(SecItem, 'Get Item', function() GiveItem(S.Item) end)
+
+    -- local SecTrain = GItems:CreateSection('Training')
+    -- Btn(SecTrain, 'So Speedy', function() for _ = 1, 5 do Train('Speed') end end)
+    -- Btn(SecTrain, 'So Strong', function() for _ = 1, 5 do Train('Strength') end end)
+
+    -- local GHeal = TabO:CreateGroup('Healing', 'Left', false)
+    -- local SecHealSelf = GHeal:CreateSection('Heal Yourself')
+    -- Btn(SecHealSelf, 'Heal Yourself', function() for _ = 1, 10 do HealYourself() end end)
+    -- SecHealSelf:CreateToggle('Loop Heal Yourself', false, BLUE, 0.25, Loop('HealLoop', 0.1, HealYourself))
+    -- local SecHealAll = GHeal:CreateSection('Heal All')
+    -- Btn(SecHealAll, 'Heal All', HealAll)
+    -- SecHealAll:CreateToggle('Loop Heal All', false, BLUE, 0.25, Loop('HealAllLoop', 3, HealAll))
+
+    -- ---------- ITEMS: chia 3 mục heal / weapon / food (+ other cho phần còn lại) ----------
+    local GItems = TabO:CreateGroup('Items', 'Left', false)
+
+    local function ItemSection(Title, DropName, List, Default)
+        local Sec = GItems:CreateSection(Title)
+        local Pick = Default
+        Sec:CreateDropdown(DropName, List, Default, 0.25, function(v)
+            Pick = v
+            if v == 'Book' or v == 'Phone' then
+                Library:CreateNotification('Warning', v .. ' chỉ dùng được khi bạn sở hữu gamepass tương ứng.', 5)
+            end
+        end)
+        Btn(Sec, 'Get ' .. Title, function() GiveItem(Pick) end)
+        return Sec
+    end
+
+    local SecHealItem = ItemSection('Heal', 'Heal item',
+        { 'Med Kit', 'Golden Apple', 'Pizza', 'Gold Pizza', 'Rainbow Pizza', 'Rainbow Pizza Box' }, 'Med Kit')
+    SecHealItem:CreateParagraph('Note', 'Lấy / spam nhiều lần 1 loại vật phẩm có thể làm vật phẩm bị lỗi. Nên lấy 1 cái mỗi lần.')
+
+    ItemSection('Weapon', 'Weapon',
+        { 'Crowbar 1', 'Crowbar 2', 'Bat', 'Pitchfork', 'Hammer', 'Wrench', 'Broom', 'Armor' }, 'Crowbar 1')
+
+    ItemSection('Food', 'Food',
+        { 'Chips', 'Cookie', 'Apple', 'Bloxy Cola', 'Expired Bloxy Cola', 'Lollipop' }, 'Chips')
+
+    ItemSection('Other', 'Other item',
+        { 'Key', 'Gold Key', 'Louise', 'Book', 'Phone', 'Bottle', 'Ladder', 'Battery' }, 'Key')
+
+    local SecTrain = GItems:CreateSection('Training')
+    Btn(SecTrain, 'So Speedy', function() for _ = 1, 5 do Train('Speed') end end)
+    Btn(SecTrain, 'So Strong', function() for _ = 1, 5 do Train('Strength') end end)
+
+    -- ---------- HEALING: mỗi loop có thanh chỉnh thời gian riêng ----------
+    local GHeal = TabO:CreateGroup('Healing', 'Left', false)
+
+    local SecHealSelf = GHeal:CreateSection('Heal Yourself')
+    Btn(SecHealSelf, 'Heal Yourself', function() for _ = 1, 10 do HealYourself() end end)
+    SecHealSelf:CreateSlider('Wait to heal (ms)', 50, 2000, 100, BLUE, function(v)
+        S.HealSelfWait = v / 1000
+    end)
+    SecHealSelf:CreateToggle('Loop Heal Yourself', false, BLUE, 0.25,
+        Loop('HealLoop', function() return S.HealSelfWait end, HealYourself))
+
+    local SecHealAll = GHeal:CreateSection('Heal All')
+    Btn(SecHealAll, 'Heal All', HealAll)
+    SecHealAll:CreateSlider('Wait to heal (s)', 1, 15, 3, BLUE, function(v)
+        S.HealAllWait = v
+    end)
+    SecHealAll:CreateToggle('Loop Heal All', false, BLUE, 0.25,
+        Loop('HealAllLoop', function() return S.HealAllWait end, HealAll))
+
+
+
+    local GQol = TabO:CreateGroup('Quality Of Life', 'Right', false)
+    local SecQ = GQol:CreateSection('Protection')
+    SecQ:CreateToggle('Godmode', false, BLUE, 0.25, function(v)
+        S.SemiGod = v
+        if v then
+            Library:CreateNotification('Semi-Godmode',
+                'Chặn: đòn đặc biệt (Pizza boss, Larry/Mary trừ Monster Spawner), mưa đá. Không chặn: quái thường, băng (dùng Remove Slipping), bị nhốt khi quái tới.', 8)
+        end
+    end, { Tooltip = 'Chặn mọi lần bị trừ năng lượng (cần executor có hookmetamethod)' })
+    SecQ:CreateToggle('Remove Slipping', false, BLUE, 0.25, function(v) S.NoSlip = v end,
+        { Tooltip = 'Không bị trượt trên băng' })
+    SecQ:CreateToggle('Remove Hailing', false, BLUE, 0.25, function(v)
+        pcall(function()
+            if v then
+                local H = WS:FindFirstChild('Hails')
+                if H and not S.Hail then S.Hail = H:Clone() H:Destroy() end
+            elseif S.Hail then
+                S.Hail.Parent = WS
+                S.Hail = nil
+            end
+        end)
+    end)
+    SecQ:CreateToggle('Remove Wind', false, BLUE, 0.25, function(v)
+        if not v then pcall(SetWind, false) end
+        Loop('WindLoop', 0.5, function() SetWind(true) end)(v)
+    end)
+    SecQ:CreateToggle('Remove Mud', false, BLUE, 0.25, function(v) pcall(SetMud, v) end)
+
+    local GFood = TabO:CreateGroup('Kitchen Food', 'Right', false)
+    local SecF = GFood:CreateSection('Spawn')
+    SecF:CreateSlider('Table Food Slot', 0, 4, 1, BLUE, function(v) S.Food = v end)
+    Btn(SecF, 'Spawn Pizza Box', function()
+        Events.OutsideFood:FireServer(6, { item2 = 'Pizza', placement = S.Food })
+    end)
+    Btn(SecF, 'Spawn Bloxy Cola', function()
+        Events.OutsideFood:FireServer(6, { item2 = 'BloxyPack', placement = S.Food })
+    end)
+
+    local GOther = TabO:CreateGroup('Others', 'Right', false)
+    local SecOt = GOther:CreateSection('Quick')
+    Btn(SecOt, 'Teleport To Private Lobby', function()
+        game:GetService('TeleportService'):Teleport(14775231477, Player)
+    end)
+    Btn(SecOt, 'Unlock Secret Ending', function()
+        for _, n in ipairs({ 'HatCollected', 'MaskCollected', 'CrowbarCollected' }) do
+            Events.LarryEndingEvent:FireServer(n, true)
+        end
+    end)
+    Btn(SecOt, 'Get The Best Weapon', GetBestTool)
+    Btn(SecOt, 'Get All Equipment', GiveAll)
+
+    -- ======================= TAB: TELEPORTS =======================
+   -- local TabT = Window:CreateTab('Teleports', false, ICON, Vector2.new(0, 0), Vector2.new(0, 0))
+    local TabT = TabO
+
+    local function TpList(Sec, List)
+        for _, E in ipairs(List) do
+            Btn(Sec, E[1], function() TeleportTo(CFrame.new(E[2])) end)
+        end
+    end
+
+    local GMain = TabT:CreateGroup('Main', 'Left', false)
+    TpList(GMain:CreateSection('Places'), {
+        { 'Boss Fight',           Vector3.new(-1565.79, -368.71, -1040.67) },
+        { 'Shop',                 Vector3.new(-246.65, 30.45, -847.32) },
+        { 'Kitchen',              Vector3.new(-249.75, 30.45, -732.70) },
+        { 'Fighting Arena',       Vector3.new(-255.52, 62.71, -723.44) },
+        { 'The Gym',              Vector3.new(-256.48, 63.45, -840.83) },
+        { 'Golden Apple',         Vector3.new(61.88, 29.45, -534.38) },
+        { 'Feeding Instructions', Vector3.new(-207.89, 60.45, -830.58) },
+        { 'Middle Room',          Vector3.new(-209.95, 30.46, -789.72) },
+        { 'Scarry Mary Pillar',   Vector3.new(-1501.50, -325.16, -1060.63) },
+    })
+    local SecDyn = GMain:CreateSection('Dynamic')
+    Btn(SecDyn, 'Outside Loot', function()
+        TeleportTo(WS.OutsideParts:FindFirstChildWhichIsA('Part', true).CFrame + Vector3.new(10, 0, 0))
+    end)
+    Btn(SecDyn, 'Experiment Room', function()
+        TeleportTo(WS.Final.Factory.RedDesk.Drawer:GetChildren()[2].CFrame + Vector3.new(20, 0, 0))
+    end)
+    Btn(SecDyn, 'Cafeteria', function()
+        TeleportTo(WS.Final.Factory:FindFirstChild('Legs', true).CFrame)
+    end)
+    Btn(SecDyn, 'Rainbow Pizza Box', function()
+        TeleportTo(WS.RainbowPizzaBox.CFrame)
+    end)
+
+    local GNpc = TabT:CreateGroup('NPCs / Secret Ending', 'Right', false)
+    TpList(GNpc:CreateSection('NPCs'), {
+        { 'Secret Agent Bradley', Vector3.new(-281.79, 95.45, -790.56) },
+        { 'Twando The Dog',       Vector3.new(-257.57, 29.45, -910.45) },
+        { 'Uncle Pete',           Vector3.new(-294.21, 63.42, -737.71) },
+    })
+    TpList(GNpc:CreateSection('Secret Ending'), {
+        { 'Golden Crowbar', Vector3.new(-147.34, 29.45, -929.37) },
+        { 'Purple Mask',    Vector3.new(102.56, 29.25, -976.39) },
+        { 'Homeless Kid',   Vector3.new(-79.49, 29.45, -932.78) },
+    })
+
+    -- ======================= TAB: COMBAT =======================
+  --  local TabC = Window:CreateTab('Combat', false, ICON, Vector2.new(0, 0), Vector2.new(0, 0))
+    local TabC = TabO
+
+    local GKill = TabC:CreateGroup('Enemies', 'Left', false)
+    local SecK = GKill:CreateSection('Kill Enemies')
+    Btn(SecK, 'Kill All Enemies', function() for _ = 1, 10 do KillEnemies() end end)
+    SecK:CreateToggle('Loop Kill All', false, BLUE, 0.25, Loop('KillLoop', 0.1, function()
+        for _ = 1, 3 do KillEnemies() end
+    end))
+    local SecB = GKill:CreateSection('Break Enemies')
+    Btn(SecB, 'Break All Enemies', BreakEnemies)
+    SecB:CreateToggle('Loop Break All', false, BLUE, 0.25, Loop('BreakLoop', 1, BreakEnemies))
+    local SecBr = GKill:CreateSection('Bring Enemies')
+    Btn(SecBr, 'Bring All Enemies', BringEnemies)
+    SecBr:CreateToggle('Loop Bring All', false, BLUE, 0.25, function(v)
+        Loop('BringLoop', 0.1, BringEnemies)(v)
+        if not v then pcall(UnanchorEnemies) end      -- tắt thì thả quái ra
+    end)
+
+    -- ======================= TAB: MISC =======================
+    --local TabM = Window:CreateTab('Misc', false, ICON, Vector2.new(0, 0), Vector2.new(0, 0))
+    local TabM = TabO
+    local GHarm = TabM:CreateGroup('Self', 'Left', false)
+    local SecH = GHarm:CreateSection('Harmful')
+    SecH:CreateSlider('Damage Amount', 0, 200, 5, BLUE, function(v) S.Damage = v end)
+    Btn(SecH, 'Damage Yourself', function()
+        if S.SemiGod then
+            Library:CreateBadNotification('Damage', 'Không dùng được khi đang bật Semi-Godmode.', 4)
+        else
+            Events.Energy:FireServer(-S.Damage, false, false)
+        end
+    end)
+    Btn(SecH, 'Slip', function()
+        if S.NoSlip then
+            Library:CreateBadNotification('Slip', 'Không dùng được khi đang bật Remove Slipping.', 4)
+        else
+            Events.IceSlip:FireServer(Vector3.new(0, 0, 0))
+        end
+    end)
+    local SecTool = GHarm:CreateSection('Tools')
+    Btn(SecTool, 'Equip All', EquipAll)
+    Btn(SecTool, 'Unequip All', UnequipAll)
+    local SecBoss = GHarm:CreateSection('Bosses (local)')
+    Btn(SecBoss, 'Delete Scary Mary', function()
+        local b = WS:FindFirstChild('Villainess')
+        if b then b:Destroy() else Library:CreateBadNotification('Boss', 'Scary Mary chưa xuất hiện hoặc đã bị xóa.', 4) end
+    end)
+    Btn(SecBoss, 'Delete Scary Larry', function()
+        local b = WS:FindFirstChild('BigBoss')
+        if b then b:Destroy() else Library:CreateBadNotification('Boss', 'Scary Larry chưa xuất hiện hoặc đã bị xóa.', 4) end
+    end)
+
+    local GWorld = TabM:CreateGroup('World', 'Right', false)
+    local SecN = GWorld:CreateSection('NPCs')
+    Btn(SecN, 'Get All NPCs', function()
+        GetDog()
+        task.wait(5)
+        GetAgent()
+        task.wait(1)
+        GetUncle()
+    end)
+    Btn(SecN, 'Get Dog', GetDog)
+    Btn(SecN, 'Get Agent Bradley', GetAgent)
+    Btn(SecN, 'Get Uncle Pete', GetUncle)
+    local SecCash = GWorld:CreateSection('Cash')
+    Btn(SecCash, 'Collect Cash', CollectCash)
+    SecCash:CreateToggle('Auto Collect Cash', false, BLUE, 0.25, Loop('CashLoop', 1, CollectCash))
+    local SecO2 = GWorld:CreateSection('Others')
+    SecO2:CreateToggle('Auto Claim Uncle Pete Quests', false, BLUE, 0.25, Loop('PeteLoop', 10, function()
+        fireclickdetector(WS.UnclePete.ClickDetector)
+    end))
+    Btn(SecO2, 'Get All Items From Outside', GetOutsideItems)
+    Btn(SecO2, 'Break Fallen Trees', function()
+        local T = WS:FindFirstChild('FallenTrees')
+        if not T then return end
+        for _, v in ipairs(T:GetChildren()) do
+            local p = v:FindFirstChild('TreeHitPart')
+            if p then
+                for _ = 1, 20 do Events.RoadMissionEvent:FireServer(1, p, 5) end
+            end
+        end
+    end)
+    SecO2:CreateToggle('Hidden Items ESP', false, BLUE, 0.25, function(v) pcall(HiddenEsp, v) end)
+
+    Library:SetConfigScope(true)
+end
+
+if IsBlitz then BuildBlitz() end
 
 --=================================
 
@@ -2668,15 +4109,6 @@ if IsDoors then
 
    
 end
-
-
-
-
-
-
-
-
-
 
 
 
@@ -2801,7 +4233,7 @@ end
 UISection:CreateToggle('Auto Execute', ReadAutoExec(), Color3.fromRGB(0, 125, 255), 0.25, function(Value)
     pcall(writefile, AUTOEXEC_FILE, Value and 'true' or 'false')
     if Value then QueueAutoExec() end
-end, { Tooltip = 'Tự chạy lại script khi đổi map / rejoin (không lưu trong config hay theme)' })
+end)
 Library:IgnoreConfig('Auto Execute')
 -- ===== HẾT AUTO EXECUTE =====
 
@@ -2818,7 +4250,7 @@ end, { Tooltip = "keybrind." })
 
 UISection:CreateToggle("Show Search Bar", true, Color3.fromRGB(0, 125, 255), 0.25, function(Value)
     Library:ShowSearchBar(Value)
-end, { Tooltip = "Ẩn / hiện thanh tìm kiếm phía trên UI" })
+end)
 
 UISection:CreateDropdown(
     'UI Scale',
@@ -3444,6 +4876,10 @@ Library:OnThemeLoaded(function(Data)
         end
     end
 end)
+
+
+
+
 
 Library:SetBackground(DEFAULT_BG_ID, 0.35)
 Library:RunAutoLoad()
