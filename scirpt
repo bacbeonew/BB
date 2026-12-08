@@ -2991,65 +2991,108 @@ end
 
 
 -- ===================== X-RAY =====================
-local Xray = { On = false, Alpha = 0.6, Parts = setmetatable({}, { __mode = 'k' }), Conn = nil, Token = 0 }
+-- Slider = độ mờ của map: kéo tới đâu mờ tới đó (0 = bình thường, 100 = trong suốt hẳn)
+local Xray = { On = false, Alpha = 0.6, Gen = 0, List = {}, Set = {}, Cursor = 1, Conn = nil, Hb = nil }
 do
+    local STEP = 4000      -- số part xử lý mỗi frame khi đổi độ mờ (tăng = mờ nhanh hơn, nhưng giật hơn)
+    local CharCache = setmetatable({}, { __mode = 'k' })
+
     -- part thuộc model có Humanoid (người chơi / NPC) thì bỏ qua
     local function IsCharacterPart(p)
         local a = p.Parent
         while a and a ~= workspace do
-            if a:FindFirstChildOfClass('Humanoid') then return true end
+            if CharCache[a] then return true end
+            if a:FindFirstChildOfClass('Humanoid') then
+                CharCache[a] = true
+                return true
+            end
             a = a.Parent
         end
         return false
     end
 
     local function Apply(p)
+        if Xray.Set[p] then return end
         if not p:IsA('BasePart') or p:IsA('Terrain') then return end
         local cam = workspace.CurrentCamera
         if cam and p:IsDescendantOf(cam) then return end
         if IsCharacterPart(p) then return end
-        Xray.Parts[p] = true
+        Xray.Set[p] = true
+        Xray.List[#Xray.List + 1] = p
         p.LocalTransparencyModifier = Xray.Alpha     -- khối Transparency = 1 vẫn vô hình
     end
 
     function Xray.Enable()
+        if Xray.On then return end
         Xray.On = true
-        if Xray.Conn then Xray.Conn:Disconnect() end
+        Xray.Gen += 1
+        local Gen = Xray.Gen
+
         Xray.Conn = workspace.DescendantAdded:Connect(function(d)
-            if not Xray.On then return end
             task.defer(function()
-                if d.Parent and Xray.On then Apply(d) end
+                if Xray.On and Xray.Gen == Gen and d.Parent then Apply(d) end
             end)
         end)
-        task.spawn(function()      -- quét map theo từng đợt cho đỡ giật
+
+        -- đổi độ mờ: rải đều qua các frame (kéo slider là mờ ngay, không đứng hình)
+        Xray.Hb = RunService.Heartbeat:Connect(function()
+            if Xray.Gen ~= Gen then return end
+            local List, Set = Xray.List, Xray.Set
+            local Done = 0
+            while Xray.Cursor <= #List and Done < STEP do
+                local p = List[Xray.Cursor]
+                if p.Parent then
+                    p.LocalTransparencyModifier = Xray.Alpha
+                    Xray.Cursor += 1
+                else                      -- part đã bị xóa: gỡ khỏi danh sách
+                    Set[p] = nil
+                    List[Xray.Cursor] = List[#List]
+                    List[#List] = nil
+                end
+                Done += 1
+            end
+        end)
+
+        task.spawn(function()             -- quét map lần đầu, theo từng đợt cho đỡ giật
             for i, d in ipairs(workspace:GetDescendants()) do
-                if not Xray.On then return end
+                if Xray.Gen ~= Gen then return end
                 Apply(d)
                 if i % 3000 == 0 then task.wait() end
             end
         end)
     end
 
-    -- kéo slider liên tục thì chỉ áp lần cuối (tránh lag)
+    -- kéo slider: áp ngay, bắt đầu lại từ đầu danh sách
     function Xray.SetAlpha(v)
         Xray.Alpha = v
-        Xray.Token += 1
-        local My = Xray.Token
-        task.delay(0.1, function()
-            if My ~= Xray.Token or not Xray.On then return end
-            for p in pairs(Xray.Parts) do
-                if p.Parent then p.LocalTransparencyModifier = Xray.Alpha end
-            end
-        end)
+        Xray.Cursor = 1
     end
 
     function Xray.Disable()
         Xray.On = false
+        Xray.Gen += 1                     -- mọi lượt quét / xử lý trễ của đời cũ tự bỏ
         if Xray.Conn then Xray.Conn:Disconnect() Xray.Conn = nil end
-        for p in pairs(Xray.Parts) do
+        if Xray.Hb then Xray.Hb:Disconnect() Xray.Hb = nil end
+
+        local List = Xray.List
+        Xray.List, Xray.Set, Xray.Cursor = {}, {}, 1
+        for _, p in ipairs(List) do
             if p.Parent then p.LocalTransparencyModifier = 0 end
         end
-        table.clear(Xray.Parts)
+
+        -- quét lại lần cuối: part nào lọt qua cũng được trả về bình thường
+        task.delay(0.5, function()
+            if Xray.On then return end
+            local cam = workspace.CurrentCamera
+            for i, d in ipairs(workspace:GetDescendants()) do
+                if Xray.On then return end
+                if d:IsA('BasePart') and d.LocalTransparencyModifier ~= 0
+                    and not (cam and d:IsDescendantOf(cam)) and not IsCharacterPart(d) then
+                    d.LocalTransparencyModifier = 0
+                end
+                if i % 4000 == 0 then task.wait() end
+            end
+        end)
     end
 end
 
@@ -3419,7 +3462,7 @@ local function BuildVisualTab(Tab)
             local IsDay = OrigClock >= 6 and OrigClock < 18
             DayTarget = IsDay and 0 or 12          -- đang ngày -> đêm, đang đêm -> ngày
             DayOn = true
-            Library:CreateNotification('Night and Day', IsDay and 'Switched to night.' or 'Switched to day.', 3)
+           -- Library:CreateNotification('Night and Day', IsDay and 'Switched to night.' or 'Switched to day.', 3)
         else
             DayOn = false
             if OrigClock then
@@ -3427,16 +3470,20 @@ local function BuildVisualTab(Tab)
                 OrigClock = nil
             end
         end
-    end, { Tooltip = 'Bật = đảo ngày <-> đêm, tắt = trả lại giờ gốc' })
+    end)
 
 
     WorldSec:CreateToggle('X-Ray', false, BLUE, 0.25, function(v)
         if v then Xray.Enable() else Xray.Disable() end
     end, { Tooltip = 'Nhìn xuyên tường. Người chơi / NPC và khối đang tàng hình giữ nguyên' })
 
-    WorldSec:CreateSlider('X-Ray transparency', 10, 95, 60, BLUE, function(v)
+    -- WorldSec:CreateSlider('X-Ray transparency', 10, 95, 60, BLUE, function(v)
+    --     Xray.SetAlpha(v / 100)
+    -- end, { Tooltip = 'Độ mờ của khối khi bật X-Ray (cao = trong hơn)' })
+
+    WorldSec:CreateSlider('X-Ray transparency', 0, 100, 60, BLUE, function(v)
         Xray.SetAlpha(v / 100)
-    end, { Tooltip = 'Độ mờ của khối khi bật X-Ray (cao = trong hơn)' })
+    end, { Tooltip = 'map transparency ' })
 
 
 --     WorldSec:CreateToggleColor('Full Bright', false, FbColor, 0.25, function(v)
