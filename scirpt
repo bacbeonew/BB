@@ -176,29 +176,31 @@ local InfoTab = Window:CreateTab(
     Vector2.new(0, 0), Vector2.new(0, 0)
 )
 local CREDITS = {
-    { Role = 'Script',       Name = 'TEN_NGUOI_LAM_SCRIPT' },
-    { Role = 'Theme / UI',   Name = 'TEN_NGUOI_LAM_THEME' },
-    { Role = 'Features',     Name = 'TEN_NGUOI_LAM_CHUC_NANG' },
+    { Role = 'Script',       Name = 'bacbeo._.' },--dev script
+    { Role = 'Theme / UI',   Name = 'bacbeo._.' },-- dev theme, ui
+    { Role = 'Features',     Name = 'bacbeo._.' },-- dev các chức năng, ví dụ: speed, jump, fly, esp, etc
+    { Role = 'Testing',      Name = 'bacbeo._.' },-- dev test script
+    { Role = 'Support',      Name = 'bacbeo._.' },-- dev hỗ trợ người dùng
 }
 
 -- mới nhất để trên cùng. Added / Removed / Changed: thêm bớt dòng tùy ý, để {} nếu không có
 local CHANGELOG = {
     {
-        Version = 'v1.0',
-        Date = '29/11/2026',
+        Version = 'v1.1',
+        Date = '08/12/2026',
         Added = {
-            'Info tab (user, credit, change log, executor)',
-            'Auto Execute toggle',
+            
+            'break in 2',
             'Bad notification (sound cố định)',
             'Group Sound: nhạc, thư mục BB/music',
             'Auto load theme / config',
         },
         Removed = {
-            'Startup sound dropdown',
+            'no :)',
         },
         Changed = {
-            'Slider sound lặp khi giữ, dừng khi thả',
-            'Theme lưu thêm thông báo + sound',
+            'no :)',
+            
         },
     },
 }
