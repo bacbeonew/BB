@@ -4435,10 +4435,16 @@ local KbVisible = false
 local KbMinimized = false
 local KbAccent = Color3.fromRGB(0, 125, 255)
 
+-- tên dòng cần ghim lên đầu bảng (số nhỏ hơn = nằm trên; dòng thường là 0)
+local KB_PINNED = {
+    ['Minimize / Restore UI'] = -1,
+}
+
 local function BuildKbRow(Entry)
     local Row = Utility:Create('TextButton', {
         Name = 'KbRow',
         Parent = KbBody,
+        LayoutOrder = KB_PINNED[Entry.Name] or 0,      -- THÊM
         BackgroundColor3 = Theme.PrimaryElementColor,
         AutoButtonColor = false,
         Text = '',
