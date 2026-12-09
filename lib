@@ -228,10 +228,22 @@ local Themes = {
 
 -- // Utility Functions
 do
+    -- function Utility:Tween(Instance, Properties, Duration, ...)
+    --     local TweenInfo = TweenInfo.new(Duration, ...)
+    --     TweenService:Create(Instance, TweenInfo, Properties):Play()
+    -- end
     function Utility:Tween(Instance, Properties, Duration, ...)
+        -- đang đổi theme: đặt màu thẳng (không tween) -> UI bám theo bảng màu từng frame
+        if ChangeTheme then
+            for Prop, Value in next, Properties do
+                if Instance[Prop] ~= Value then Instance[Prop] = Value end
+            end
+            return
+        end
         local TweenInfo = TweenInfo.new(Duration, ...)
         TweenService:Create(Instance, TweenInfo, Properties):Play()
     end
+
 
     function Utility:DestroyUI()
         ChangeTheme = true
@@ -3839,15 +3851,45 @@ local MinimizeButton = Utility:Create('TextButton', {
     --     end)
     -- end
 
+-- local ThemePulse = 0
+-- function ChangeThemeValue()
+--     ThemePulse += 1
+--     local My = ThemePulse
+--     ChangeTheme = true
+--     task.delay(0.15, function()
+--         if ThemePulse == My then ChangeTheme = false end   -- gọi liên tiếp thì chỉ lần cuối mới tắt
+--     end)
+-- end
+
+
 local ThemePulse = 0
 function ChangeThemeValue()
     ThemePulse += 1
     local My = ThemePulse
     ChangeTheme = true
-    task.delay(0.15, function()
-        if ThemePulse == My then ChangeTheme = false end   -- gọi liên tiếp thì chỉ lần cuối mới tắt
+    task.delay(0.12, function()
+        if ThemePulse == My then ChangeTheme = false end   -- kéo liên tục thì cờ giữ bật, dừng tay mới tắt
     end)
 end
+
+-- ghi file theme 1 lần sau khi dừng kéo (không ghi mỗi bước)
+local ThemeSaveToken = 0
+local function SaveThemeSoon()
+    ThemeSaveToken += 1
+    local My = ThemeSaveToken
+    task.delay(0.4, function()
+        if My ~= ThemeSaveToken then return end
+        local T = {}
+        for I, V in next, Theme do T[I] = Utility:SplitColor(V) end
+        local Json = HttpService:JSONEncode(T)
+        pcall(writefile, 'VisualUILibraryCurrentTheme.json', Json)
+        Config['Theme_4z3s4QrUhfqt703FmiAe'] = Json
+    end)
+end
+
+
+
+
 
     function Library:ChangeTheme(NewTheme)
         if not ImprovePerformance then
@@ -4002,18 +4044,27 @@ end
         end
     end
 
+    -- function Library:ChangeColor(Index, Color)
+    --     if not ImprovePerformance then
+    --         Theme[Index] = Color
+    --         local NewTable = {}
+    --         for Index, Value in next, Theme do
+    --             NewTable[Index] = Utility:SplitColor(Value)
+    --         end
+    --         writefile('VisualUILibraryCurrentTheme.json', HttpService:JSONEncode(NewTable))
+    --         Config['Theme_4z3s4QrUhfqt703FmiAe'] = HttpService:JSONEncode(NewTable)
+    --         ChangeThemeValue()
+    --     end
+    -- end
+
     function Library:ChangeColor(Index, Color)
         if not ImprovePerformance then
             Theme[Index] = Color
-            local NewTable = {}
-            for Index, Value in next, Theme do
-                NewTable[Index] = Utility:SplitColor(Value)
-            end
-            writefile('VisualUILibraryCurrentTheme.json', HttpService:JSONEncode(NewTable))
-            Config['Theme_4z3s4QrUhfqt703FmiAe'] = HttpService:JSONEncode(NewTable)
             ChangeThemeValue()
+            SaveThemeSoon()
         end
     end
+
 
     function Library:ReturnTheme()
         return Theme
