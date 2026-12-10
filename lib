@@ -986,6 +986,11 @@ function Library:ToggleUI()
 end
 
 
+local KeybindsBlocked = false
+function Library:SetKeybindsBlocked(State)
+    KeybindsBlocked = State and true or false
+end
+
 function Library:SetResponse(Hover, Slider, Dropdown)
     if type(Hover) == 'number' then HoverTime = math.max(Hover, 0) end
     if type(Slider) == 'number' then SliderTime = math.max(Slider, 0) end
@@ -8895,8 +8900,9 @@ Library:RegisterKeybind(Name, function()
 end, Run, IsToggle and function() return ToggleState end or nil)
 
 local Con = UserInputService.InputBegan:Connect(function(Input, Processed)
-    if Processed or Listening or BindKey == '' then return end
-    if Input.KeyCode.Name ~= BindKey then return end
+   --if Processed or Listening or BindKey == '' then return end
+    if Processed or Listening or BindKey == '' or KeybindsBlocked then return end 
+   if Input.KeyCode.Name ~= BindKey then return end
     if IsToggle and Mode == 'Hold' then
         if not ToggleState then
             ToggleState = true
