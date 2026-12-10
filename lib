@@ -5412,17 +5412,23 @@ end
             -- end
             
            
-                local function UpdateSectionSize()
-                    local C = Section[Name..'ListLayout'].AbsoluteContentSize
-                    local S = MainScale.Scale * (Holder:GetAttribute('ContentScale') or 1)
-                    if S <= 0 then S = 1 end
-                    Section.Size = UDim2.new(0, C.X / S, 0, C.Y / S)
-                end
+                -- local function UpdateSectionSize()
+                --     local C = Section[Name..'ListLayout'].AbsoluteContentSize
+                --     local S = MainScale.Scale * (Holder:GetAttribute('ContentScale') or 1)
+                --     if S <= 0 then S = 1 end
+                --     Section.Size = UDim2.new(0, C.X / S, 0, C.Y / S)
+                -- end
 
 
 
 
-
+local function UpdateSectionSize()
+    local C = Section[Name..'ListLayout'].AbsoluteContentSize
+    local CS = Holder:GetAttribute('ContentScale') or 1
+    local S = Holder:GetAttribute('Detached') and CS or (MainScale.Scale * CS)
+    if S <= 0 then S = 1 end
+    Section.Size = UDim2.new(0, C.X / S, 0, C.Y / S)
+end
 
 
 
@@ -8399,6 +8405,19 @@ end)
             -- ===== SLIDER GROUP: 1 khung chứa nhiều slider =====
             function Elements:CreateSliderGroup(GroupName)
                 local GroupName = GroupName or 'Sliders'
+               
+               
+               
+               
+               
+               
+               
+               
+               
+               
+               
+               
+               
                 local GroupFunctions = {}
                 local Count = 0
                 local HeaderH, RowH = 30, 46
@@ -9296,11 +9315,22 @@ end
             --     if S <= 0 then S = 1 end
             --     Group.Size = UDim2.new(0, 410, 0, GroupLayout.AbsoluteContentSize.Y / S)
             -- end
-            local function SyncGroup()
-    local S = MainScale.Scale * GROUP_SCALE
+            -- local function SyncGroup()
+            --     local S = MainScale.Scale * GROUP_SCALE
+            --     if S <= 0 then S = 1 end
+            --     Group.Size = UDim2.new(0, GROUP_W, 0, GroupLayout.AbsoluteContentSize.Y / S + GROUP_PAD * 2)
+            -- end
+
+
+
+local function SyncGroup()
+    local CS = Group:GetAttribute('ContentScale') or GROUP_SCALE
+    local S = Group:GetAttribute('Detached') and CS or (MainScale.Scale * CS)
     if S <= 0 then S = 1 end
     Group.Size = UDim2.new(0, GROUP_W, 0, GroupLayout.AbsoluteContentSize.Y / S + GROUP_PAD * 2)
 end
+
+
             GroupLayout:GetPropertyChangedSignal('AbsoluteContentSize'):Connect(SyncGroup)
             SyncGroup()
 
@@ -9341,6 +9371,86 @@ end
                     task.wait(0.5)
                 end
             end)
+
+
+
+
+            -- ===== KÉO GROUP RA KHỎI UI / KÉO VÀO LẠI =====
+            local FLOAT_SCALE = 0.9              -- cỡ group khi nổi
+            local Home = GroupCols[ColIndex].ColumnScaler
+            local Float, FloatZ = nil, 5
+            local TB = Group.GroupTitleBar
+
+            local function Dock()
+                if not Float then return end
+                Group:SetAttribute('Detached', false)
+                Group:SetAttribute('ContentScale', GROUP_SCALE)
+                Group.Parent = Home
+                Float:Destroy()
+                Float = nil
+                task.defer(SyncGroup)
+            end
+
+            local function Undock()
+                if Float then return end
+                local Abs, Off = Group.AbsolutePosition, ScreenProbe.AbsolutePosition
+                FloatZ = FloatZ + 1
+                Float = Utility:Create('Frame', {
+                    Name = GroupName..'Float',
+                    Parent = Container,
+                    BackgroundTransparency = 1,
+                    BorderSizePixel = 0,
+                    AutomaticSize = Enum.AutomaticSize.XY,
+                    Size = UDim2.fromOffset(0, 0),
+                    Position = UDim2.fromOffset(Abs.X - Off.X, Abs.Y - Off.Y),
+                    ZIndex = FloatZ
+                }, {
+                    Utility:Create('UIScale', { Name = 'FloatScale', Scale = FLOAT_SCALE })
+                })
+                Group:SetAttribute('Detached', true)
+                Group:SetAttribute('ContentScale', FLOAT_SCALE)
+                Group.Parent = Float
+                task.defer(SyncGroup)
+            end
+
+            local Down, StartIn, StartPos = false, nil, nil
+            TB.InputBegan:Connect(function(Input)
+                if Input.UserInputType ~= Enum.UserInputType.MouseButton1
+                and Input.UserInputType ~= Enum.UserInputType.Touch then return end
+                Down, StartIn = true, Input.Position
+                StartPos = Float and Float.Position or nil
+                if Float then FloatZ = FloatZ + 1 Float.ZIndex = FloatZ end
+
+                Input.Changed:Connect(function()
+                    if Input.UserInputState ~= Enum.UserInputState.End then return end
+                    Down = false
+                    if Float and Container.Main.Visible then
+                        local C = TB.AbsolutePosition + TB.AbsoluteSize / 2
+                        local P, S = Container.Main.AbsolutePosition, Container.Main.AbsoluteSize
+                        if C.X >= P.X and C.X <= P.X + S.X and C.Y >= P.Y and C.Y <= P.Y + S.Y then
+                            Dock()          -- thả lên khung hub = về chỗ cũ
+                        end
+                    end
+                end)
+            end)
+
+            UserInputService.InputChanged:Connect(function(Input)
+                if not Down then return end
+                if Input.UserInputType ~= Enum.UserInputType.MouseMovement
+                and Input.UserInputType ~= Enum.UserInputType.Touch then return end
+                local D = Input.Position - StartIn
+                if not Float then
+                    if D.Magnitude < 10 then return end
+                    Undock()
+                    StartPos, StartIn = Float.Position, Input.Position
+                    return
+                end
+                if not StartPos then StartPos, StartIn = Float.Position, Input.Position return end
+                Float.Position = UDim2.fromOffset(StartPos.X.Offset + D.X, StartPos.Y.Offset + D.Y)
+            end)
+            -- ===== HẾT KÉO GROUP =====
+
+
 
             local GroupFunctions = {}
             function GroupFunctions:CreateSection(Name)
