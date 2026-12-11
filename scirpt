@@ -177,7 +177,7 @@ local InfoTab = Window:CreateTab(
 )
 local CREDITS = {
     { Role = 'Script',       Name = 'bacbeo._.' },--dev script
-    { Role = 'Theme / UI',   Name = 'bacbeo._.' },-- dev theme, ui
+    { Role = 'Theme / UI',   Name = 'VisualUI' },-- dev theme, ui
     { Role = 'Features',     Name = 'bacbeo._.' },-- dev các chức năng, ví dụ: speed, jump, fly, esp, etc
     { Role = 'Testing',      Name = 'bacbeo._.' },-- dev test script
     { Role = 'Support',      Name = 'bacbeo._.' },-- dev hỗ trợ người dùng
@@ -186,20 +186,33 @@ local CREDITS = {
 -- mới nhất để trên cùng. Added / Removed / Changed: thêm bớt dòng tùy ý, để {} nếu không có
 local CHANGELOG = {
     {
-        Version = 'v1.1',
-        Date = '08/12/2026',
+        Version = 'v1.2.1',
+        Date = '11/12/2026',
+       
+       newgame = {
+        'break in 2',
+
+       },
+       
         Added = {
-            
-            'break in 2',
+    
             'Bad notification (sound cố định)',
             'Group Sound: nhạc, thư mục BB/music',
             'Auto load theme / config',
+            'block keybind if you use build mode',
+            'anti lag',
+            'anti fling',
+            'new build mode',
+            
         },
         Removed = {
-            'no :)',
+            'animation fly :)',
+            'old gui building mode',
         },
         Changed = {
-            'no :)',
+            'The group can be dragged outside the UI.',
+            'animation fly',
+            'gui building mode',
             
         },
     },
@@ -1064,13 +1077,18 @@ local EspTracerFrom = 'Bottom'        -- 'Bottom' | 'Center' | 'Top'
 local ESP_HL_LIMIT = 30      -- số viền tối đa (Roblox giới hạn ~31)
 local ESP_DIST_CAP = 5000    -- slider kéo tới mức này = không giới hạn
 local EspMaxDist = ESP_DIST_CAP
+local EspOutline = Color3.fromRGB(255, 255, 255)   -- màu viền
+local EspFill = Color3.fromRGB(255, 255, 255)      -- màu trong
+local EspFillAlpha = 0.6                           -- độ mờ phần trong (0 = đặc, 1 = trong suốt)
+local ESP_NAME_SIZE, ESP_DIST_SIZE = 18, 16        -- cỡ chữ tên / khoảng cách (cũ: 14 / 12)
+
 local EspExtra = {}                   -- [player] = { Bill, Name, Dist, Line }
 local HasDrawing = (typeof(Drawing) == 'table' or type(Drawing) == 'table') and Drawing.new ~= nil
 
 local function StyleEsp(h)
-    h.FillColor = EspColor
-    h.OutlineColor = EspColor
-    h.FillTransparency = 0.6
+    h.FillColor = EspFill
+    h.OutlineColor = EspOutline
+    h.FillTransparency = EspFillAlpha
     h.OutlineTransparency = 0
     h.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
     h.Enabled = EspOn
@@ -1087,8 +1105,11 @@ local function MakeTag(p)
     local B = Instance.new("BillboardGui")
     B.Name = p.Name .. "_Tag"
     B.AlwaysOnTop = true
-    B.Size = UDim2.new(0, 220, 0, 36)
-    B.StudsOffset = Vector3.new(0, 3, 0)
+    -- B.Size = UDim2.new(0, 220, 0, 36)
+    -- B.StudsOffset = Vector3.new(0, 3, 0)
+    B.Size = UDim2.new(0, 260, 0, 50)           -- cũ: 220 x 36
+    B.StudsOffset = Vector3.new(0, 3.5, 0)
+
     B.Enabled = false
     B.Parent = EspFolder
 
@@ -1096,7 +1117,8 @@ local function MakeTag(p)
     N.BackgroundTransparency = 1
     N.Size = UDim2.new(1, 0, 0.55, 0)
     N.Font = Enum.Font.GothamBold
-    N.TextSize = 14
+ --   N.TextSize = 14
+    N.TextSize = ESP_NAME_SIZE                  -- cũ: 14   
     N.TextStrokeTransparency = 0.4
     N.TextColor3 = EspColor
     N.Parent = B
@@ -1106,7 +1128,8 @@ local function MakeTag(p)
     D.Position = UDim2.new(0, 0, 0.55, 0)
     D.Size = UDim2.new(1, 0, 0.45, 0)
     D.Font = Enum.Font.Gotham
-    D.TextSize = 12
+  --  D.TextSize = 12
+    D.TextSize = ESP_DIST_SIZE                  -- cũ: 12  
     D.TextStrokeTransparency = 0.4
     D.TextColor3 = EspColor
     D.Parent = B
@@ -1156,6 +1179,23 @@ end))
 Track(RunService.RenderStepped:Connect(function()
     local cam = workspace.CurrentCamera
     if not cam then return end
+
+    -- đảm bảo MỌI người trong server đều có ESP (vừa vào, hồi sinh, viền bị game xóa...)
+    for _, p in ipairs(Players:GetPlayers()) do
+        if p ~= Player then
+            local h = EspObjs[p]
+            if not h or not h.Parent then
+                if h then pcall(function() h:Destroy() end) EspObjs[p] = nil end
+                AddEsp(p)
+            end
+            local E = EspExtra[p]
+            if not E or not E.Bill.Parent then
+                RemoveEspExtra(p)
+                EspExtra[p] = MakeTag(p)
+            end
+        end
+    end
+
     local myRoot = GetRoot()
     local origin = myRoot and myRoot.Position or cam.CFrame.Position
     local Limit = (EspMaxDist >= ESP_DIST_CAP) and math.huge or EspMaxDist
@@ -1167,19 +1207,25 @@ Track(RunService.RenderStepped:Connect(function()
     local Near = {}
     for p, E in pairs(EspExtra) do
         local c = p.Character
-        local root = c and (c:FindFirstChild("HumanoidRootPart") or c.PrimaryPart)
+        --local root = c and (c:FindFirstChild("HumanoidRootPart") or c.PrimaryPart)
+        local root = c and (c:FindFirstChild("HumanoidRootPart") or c.PrimaryPart
+            or c:FindFirstChild("Head") or c:FindFirstChildWhichIsA("BasePart"))        
+        
         local Dist = root and (root.Position - origin).Magnitude or math.huge
         local show = EspOn and root ~= nil and Dist <= Limit
 
         E.Bill.Enabled = show
         if show then
             Near[#Near + 1] = { P = p, D = Dist, C = c }
-            E.Bill.Adornee = c:FindFirstChild("Head") or root
+            --E.Bill.Adornee = c:FindFirstChild("Head") or root
+            E.Bill.Adornee = c:FindFirstChild("Head") or root                        
+
             E.Name.Visible = EspNameMode ~= 'Off'
             local NameText = EspNameText(p)
             if E.Name.Text ~= NameText then E.Name.Text = NameText end
-            local DistText = math.floor(Dist + 0.5) .. ' studs'
-            if E.Dist.Text ~= DistText then E.Dist.Text = DistText end
+           -- local DistText = math.floor(Dist + 0.5) .. ' studs'
+            local DistText = 'studs [ ' .. math.floor(Dist + 0.5) .. ' ]' 
+           if E.Dist.Text ~= DistText then E.Dist.Text = DistText end
             if E.Name.TextColor3 ~= EspColor then
                 E.Name.TextColor3 = EspColor
                 E.Dist.TextColor3 = EspColor
@@ -1436,7 +1482,7 @@ local FlyAnim = {
     Joint = nil, JointC0 = nil,
     Ids = {
         R15 = { Idle = 77529400769588, Move = 132105268936736 },
-        R6  = { Idle = 313762630, Move = 46196309 },
+        R6  = { Idle = 313762630, Move = 282574440 },
     },
 }
 
@@ -2761,6 +2807,10 @@ do
     Hl.Parent = Gui
 
 
+
+
+
+
     local Rotated = false
     local function Release()
         if Rotated then
@@ -3102,10 +3152,1495 @@ end
 
 
 
+-- ===================== BUILDING =====================
+;(function()
+if IsDoors then return end
+local Debris = game:GetService('Debris')
+
+local B = {
+    On = false, Tool = 'Place', Type = 'Part', Mat = 'Plastic', Color = Color3.fromRGB(163, 162, 165),
+    Move = 1, Rot = 45, Plane = 'X-Z (floor)', Axis = 'Y', Collide = true, Shadow = true, Anchored = true,
+    Edit = 'Position', Vals = { 0, 0, 0 }, Boxes = {},
+    List = {}, Undo = {}, Alias = {}, Sel = nil, Drag = nil, Touch = nil,
+    Pre = nil, PrePivot = nil, PreRot = 0, PreY = 0,
+}
+env.BBHBuild = B
+
+
+B.NAxis = 'X'
+B.Over = false
+B.ResizeBoth = false
+
+local DIR = 'BB/builds'
+if not isfolder('BB') then makefolder('BB') end
+if not isfolder(DIR) then makefolder(DIR) end
+
+local Folder = Instance.new('Folder')
+Folder.Name = 'BBH_Build'
+Folder.Parent = workspace
+
+local Gui = Instance.new('ScreenGui')
+Gui.Name = 'BBH_BuildUI'
+Gui.ResetOnSpawn = false
+Gui.IgnoreGuiInset = true
+Gui.Parent = (gethui and gethui()) or CoreGui
+
+local Hl = Instance.new('Highlight')
+Hl.FillTransparency = 1
+Hl.OutlineColor = Color3.fromRGB(0, 170, 255)
+Hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+Hl.Enabled = false
+Hl.Parent = Gui
+
+
+-- tay nắm (trụ) cho 3 chế độ: Move / Size / Rotate
+B.Mode = 'Move'
+local HCOL = Color3.fromRGB(0, 170, 255)
+local RH = Instance.new('Handles')          -- Size
+RH.Name = 'BBH_ResizeHandles'
+RH.Style = Enum.HandlesStyle.Resize
+RH.Color3 = HCOL
+RH.Parent = Gui
+local MH = Instance.new('Handles')          -- Move
+MH.Name = 'BBH_MoveHandles'
+MH.Style = Enum.HandlesStyle.Movement
+MH.Color3 = Color3.fromRGB(255, 170, 0)
+MH.Parent = Gui
+local AH = Instance.new('ArcHandles')       -- Rotate
+AH.Name = 'BBH_RotateHandles'
+AH.Color3 = Color3.fromRGB(80, 255, 120)
+AH.Parent = Gui
+local HOver = {}
+B.Global = false
+local Proxy = Instance.new('Part')            -- khối vô hình có hướng world, dùng cho Global axis
+Proxy.Name = 'BBH_AxisProxy'
+Proxy.Anchored = true
+Proxy.CanCollide, Proxy.CanQuery, Proxy.CanTouch, Proxy.CastShadow = false, false, false, false
+Proxy.Transparency = 1
+Proxy.Size = Vector3.one
+Proxy.Parent = Folder
+
+local function SyncProxy()
+    local p = B.Sel
+    if p and p.Parent then
+        Proxy.Size = Vector3.one * math.max(2, p.Size.Magnitude * 0.75)   -- hình lập phương: xoay khối không làm đổi cỡ tay nắm
+        Proxy.CFrame = CFrame.new(p.Position)
+    end
+end
+
+local function UpdateHandles()
+    local ad = (B.On and B.Sel and B.Sel.Parent) and B.Sel or nil
+    local tgt = ad
+    if ad and B.Global and B.Mode ~= 'Size' then
+        SyncProxy()
+        tgt = Proxy
+    end
+    MH.Adornee = (ad and B.Mode == 'Move') and tgt or nil
+    RH.Adornee = (ad and B.Mode == 'Size') and ad or nil
+    AH.Adornee = (ad and B.Mode == 'Rotate') and tgt or nil
+    table.clear(HOver)
+    B.Over = false
+end
+
+-- khung 3D xem trước
+local VP = Instance.new('ViewportFrame')
+VP.Size = UDim2.fromOffset(220, 220)
+VP.Position = UDim2.new(0, 16, 1, -236)
+VP.BackgroundColor3 = Color3.fromRGB(20, 20, 24)
+VP.BackgroundTransparency = 0.15
+VP.Visible = false
+VP.Parent = Gui
+Instance.new('UICorner', VP).CornerRadius = UDim.new(0, 8)
+local VCam = Instance.new('Camera')
+VCam.Parent = VP
+VP.CurrentCamera = VCam
+local VModel, VCenter, VRad, VAng = nil, Vector3.zero, 5, 0
+
+local DEF = {
+    Part = Vector3.new(4, 1, 4), Wedge = Vector3.new(4, 2, 4), CornerWedge = Vector3.new(4, 2, 4),
+    Truss = Vector3.new(2, 8, 2), Cylinder = Vector3.new(2, 4, 4), Ball = Vector3.new(4, 4, 4),
+    Spawn = Vector3.new(6, 1, 6),
+}
+local TYPES = { 'Part', 'Wedge', 'CornerWedge', 'Truss', 'Cylinder', 'Ball', 'Spawn' }
+local MATS = { 'Plastic', 'SmoothPlastic', 'Neon', 'Wood', 'WoodPlanks', 'Concrete', 'Metal', 'DiamondPlate',
+    'Brick', 'Marble', 'Granite', 'Glass', 'ForceField', 'Ice', 'Grass', 'Sand', 'Fabric', 'Cobblestone',
+    'Slate', 'Pebble', 'CorrodedMetal', 'Foil' }
+local PLANES = { ['X-Z (floor)'] = Vector3.yAxis, ['X-Y'] = Vector3.zAxis, ['Z-Y'] = Vector3.xAxis }
+local AXES = { X = Vector3.xAxis, Y = Vector3.yAxis, Z = Vector3.zAxis }
+
+local function Notify(M, Bad)
+    pcall(function()
+        if Bad then Library:CreateBadNotification('Building', M, 3)
+        else Library:CreateNotification('Building', M, 3) end
+    end)
+end
+
+local function UpdateBlock()
+    pcall(function() Library:SetKeybindsBlocked(B.On or B.Pre ~= nil) end)
+end
 
 
 
 
+local function Snap(v, s) return math.floor(v / s + 0.5) * s end
+local function Res(p)
+    local n = 0
+    while B.Alias[p] and n < 50 do p = B.Alias[p] n += 1 end
+    return p
+end
+local function MatOf(n)
+    local ok, v = pcall(function() return Enum.Material[n] end)
+    return ok and v or Enum.Material.Plastic
+end
+
+-- ---------- tạo / chụp / khôi phục khối ----------
+local function Make(Type)
+    local p
+    if Type == 'Wedge' then p = Instance.new('WedgePart')
+    elseif Type == 'CornerWedge' then p = Instance.new('CornerWedgePart')
+    elseif Type == 'Truss' then p = Instance.new('TrussPart')
+    elseif Type == 'Spawn' then p = Instance.new('SpawnLocation') p.Enabled = false p.Neutral = true
+    else
+        p = Instance.new('Part')
+        if Type == 'Cylinder' then p.Shape = Enum.PartType.Cylinder
+        elseif Type == 'Ball' then p.Shape = Enum.PartType.Ball end
+    end
+    p.Name = 'BBH_BuildPart'
+    p:SetAttribute('BType', Type)
+    pcall(function() p.TopSurface = Enum.SurfaceType.Smooth p.BottomSurface = Enum.SurfaceType.Smooth end)
+    return p
+end
+
+local function Add(Type, Size, CF, d)
+    local p = Make(Type)
+    p.Size = Size
+    p.CFrame = CF
+    p.Color = d.Color
+    p.Material = MatOf(d.Mat)
+    p.CanCollide = d.Collide
+    p.CastShadow = d.Shadow
+    p.Anchored = d.Anchored
+    p.Parent = Folder
+    B.List[#B.List + 1] = p
+    return p
+end
+local function CurStyle()
+    return { Color = B.Color, Mat = B.Mat, Collide = B.Collide, Shadow = B.Shadow, Anchored = B.Anchored }
+end
+local function TypeOf(p)
+    local t = p:GetAttribute('BType')
+    if t then return t end
+    if p:IsA('SpawnLocation') then return 'Spawn'
+    elseif p:IsA('WedgePart') then return 'Wedge'
+    elseif p:IsA('CornerWedgePart') then return 'CornerWedge'
+    elseif p:IsA('TrussPart') then return 'Truss'
+    elseif p:IsA('Part') then
+        if p.Shape == Enum.PartType.Cylinder then return 'Cylinder' end
+        if p.Shape == Enum.PartType.Ball then return 'Ball' end
+    end
+    return 'Part'
+end
+local function Snapshot(p)
+    return { Type = TypeOf(p), Size = p.Size, CF = p.CFrame, Color = p.Color, Mat = p.Material.Name,
+        Collide = p.CanCollide, Shadow = p.CastShadow, Anchored = p.Anchored, Ref = p }
+end
+local function Restore(d)
+    local p = Add(d.Type, d.Size, d.CF, d)
+    if d.Ref then B.Alias[d.Ref] = p end
+    return p
+end
+local function Push(e)
+    B.Undo[#B.Undo + 1] = e
+    if #B.Undo > 200 then table.remove(B.Undo, 1) end
+end
+
+-- ---------- chọn khối + 3 ô giá trị ----------
+local function Sync()
+    local p, v = B.Sel, { 0, 0, 0 }
+    if p and p.Parent then
+        if B.Edit == 'Position' then
+            local q = p.Position
+            v = { q.X, q.Y, q.Z }
+        elseif B.Edit == 'Rotation' then
+            local x, y, z = p.CFrame:ToOrientation()
+            v = { math.deg(x), math.deg(y), math.deg(z) }
+        else
+            v = { p.Size.X, p.Size.Y, p.Size.Z }
+        end
+    end
+    for i = 1, 3 do v[i] = math.floor(v[i] * 100 + 0.5) / 100 end
+    B.Vals = v
+    for i = 1, 3 do
+        if B.Boxes[i] then B.Boxes[i]:Set(tostring(v[i])) end
+    end
+end
+
+B.Multi = {}                                   -- [khối] = Highlight
+local function ClearSel()
+    for _, h in pairs(B.Multi) do pcall(function() h:Destroy() end) end
+    table.clear(B.Multi)
+    B.Sel = nil
+end
+local function AddSel(p)
+    if B.Multi[p] then B.Sel = p return end
+    local h = Instance.new('Highlight')
+    h.FillTransparency = 1
+    h.OutlineColor = Color3.fromRGB(0, 170, 255)
+    h.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+    h.Adornee = p
+    h.Parent = Gui
+    B.Multi[p] = h
+    B.Sel = p
+end
+local function AfterSel()
+    Sync()
+    UpdateHandles()
+    if B.OnSel then B.OnSel() end
+end
+local function Select(p)
+    ClearSel()
+    if p then AddSel(p) end
+    AfterSel()
+end
+local function ToggleSel(p)                       -- Ctrl + click
+    if B.Multi[p] then
+        pcall(function() B.Multi[p]:Destroy() end)
+        B.Multi[p] = nil
+        if B.Sel == p then B.Sel = next(B.Multi) end
+    else
+        AddSel(p)
+    end
+    AfterSel()
+end
+local function Each(fn)
+    local l = {}
+    for p in pairs(B.Multi) do if p.Parent then l[#l + 1] = p end end
+    for _, p in ipairs(l) do fn(p) end
+end
+function B.SetColor(c)
+    B.Color = c
+    Each(function(p)
+        if p.Color ~= c then Push({ t = 'set', p = p, k = 'Color', v = p.Color }) p.Color = c end
+    end)
+    if B.OnColor then B.OnColor() end
+end
+
+local function Drop(p)
+    local i = table.find(B.List, p)
+    if i then table.remove(B.List, i) end
+    if B.Multi[p] then ToggleSel(p) end
+end
+
+local function ApplyBox(i, text)
+    local n, p = tonumber(text), B.Sel
+    if not (n and p and p.Parent) or n == B.Vals[i] then return end
+    local v = { B.Vals[1], B.Vals[2], B.Vals[3] }
+    v[i] = n
+    if B.Edit == 'Position' then
+        Push({ t = 'set', p = p, k = 'CFrame', v = p.CFrame })
+        p.CFrame = CFrame.new(v[1], v[2], v[3]) * p.CFrame.Rotation
+    elseif B.Edit == 'Rotation' then
+        Push({ t = 'set', p = p, k = 'CFrame', v = p.CFrame })
+        p.CFrame = CFrame.new(p.Position) * CFrame.fromOrientation(math.rad(v[1]), math.rad(v[2]), math.rad(v[3]))
+    else
+        Push({ t = 'set', p = p, k = 'Size', v = p.Size })
+        p.Size = Vector3.new(math.max(v[1], 0.05), math.max(v[2], 0.05), math.max(v[3], 0.05))
+    end
+    Sync()
+end
+
+local function SetProp(k, v)
+    Each(function(p)
+        Push({ t = 'set', p = p, k = k, v = p[k] })
+        p[k] = v
+    end)
+end
+
+
+local RS0
+local function Hook(h)
+    h.MouseEnter:Connect(function() HOver[h] = true B.Over = true end)
+    h.MouseLeave:Connect(function() HOver[h] = nil B.Over = next(HOver) ~= nil end)
+    h.MouseButton1Down:Connect(function()
+        local p = B.Sel
+        if p and p.Parent then
+            RS0 = { p = p, Size = p.Size, CF = p.CFrame, Others = {} }
+            for q in pairs(B.Multi) do
+                if q ~= p and q.Parent then RS0.Others[#RS0.Others + 1] = { p = q, CF = q.CFrame, Size = q.Size } end
+            end
+            B.Over = true
+        end
+    end)
+end
+Hook(RH) Hook(MH) Hook(AH)
+MH.MouseDrag:Connect(function(face, dist)
+    if not (RS0 and RS0.p.Parent) then return end
+    local d = Snap(dist, B.Move)
+    local v = Vector3.FromNormalId(face) * d
+    local nc = B.Global and (RS0.CF + v) or (RS0.CF * CFrame.new(v))
+    RS0.p.CFrame = nc
+    local D = nc * RS0.CF:Inverse()
+    for _, o in ipairs(RS0.Others) do if o.p.Parent then o.p.CFrame = D * o.CF end end
+    Sync()
+end)
+AH.MouseDrag:Connect(function(axis, angle)
+    if not (RS0 and RS0.p.Parent) then return end
+    local deg = Snap(math.deg(angle), B.Rot)
+    local rot = CFrame.fromAxisAngle(Vector3.FromAxis(axis), math.rad(deg))
+    local nc
+    if B.Global then
+        nc = CFrame.new(RS0.CF.Position) * rot * RS0.CF.Rotation     -- xoay quanh trục world
+    else
+        nc = RS0.CF * rot                                            -- xoay quanh trục của khối
+    end
+    RS0.p.CFrame = nc
+    local D = nc * RS0.CF:Inverse()
+    for _, o in ipairs(RS0.Others) do if o.p.Parent then o.p.CFrame = D * o.CF end end
+    Sync()
+end)
+RH.MouseDrag:Connect(function(face, dist)
+    if not (RS0 and RS0.p.Parent) then return end
+    local p = RS0.p
+    local d = Snap(dist, B.Move)
+    local n = Vector3.FromNormalId(face)
+    local grow = Vector3.new(math.abs(n.X), math.abs(n.Y), math.abs(n.Z))
+    local ns = RS0.Size + grow * (B.ResizeBoth and d * 2 or d)
+    if ns.X < 0.05 or ns.Y < 0.05 or ns.Z < 0.05 then return end
+    p.Size = ns
+    p.CFrame = B.ResizeBoth and RS0.CF or (RS0.CF * CFrame.new(n * d / 2))
+    Sync()
+end)
+
+-- ---------- nổ khi xóa ----------
+local function Boom(p)
+    if not (p and p.Parent) then return end
+    if p:IsDescendantOf(Player.Character or Instance.new('Folder')) then return end
+    local built = table.find(B.List, p) ~= nil
+    local e = Instance.new('Explosion')
+    e.Position = p.Position
+    e.BlastRadius = math.clamp(p.Size.Magnitude, 4, 14)
+    e.BlastPressure = 0
+    e.DestroyJointRadiusPercent = 0
+    e.ExplosionType = Enum.ExplosionType.NoCraters
+    e.Parent = workspace
+    if built then
+        Push({ t = 'del', d = Snapshot(p) })
+        Drop(p)
+        p.Anchored = false
+        p.CanCollide = false
+        p.AssemblyLinearVelocity = Vector3.new(math.random(-35, 35), math.random(40, 70), math.random(-35, 35))
+        p.AssemblyAngularVelocity = Vector3.new(math.random(-8, 8), math.random(-8, 8), math.random(-8, 8))
+        Debris:AddItem(p, 0.7)
+    else
+        -- khối có sẵn trong game: chỉ ẩn phía client, undo được
+        local u = { t = 'wdel', p = p, par = p.Parent, cf = p.CFrame, a = p.Anchored, c = p.CanCollide }
+        Push(u)
+        if B.Multi[p] then ToggleSel(p) end
+        p.Anchored = false
+        p.CanCollide = false
+        p.AssemblyLinearVelocity = Vector3.new(math.random(-35, 35), math.random(40, 70), math.random(-35, 35))
+        task.delay(0.7, function()
+            if not u.undone and p.Parent then p.Parent = nil end
+        end)
+    end
+end
+
+function B.DeleteSel()
+    local l = {}
+    Each(function(p) l[#l + 1] = p end)
+    if #l == 0 then Notify('Chọn 1 khối trước', true) return end
+    for _, p in ipairs(l) do Boom(p) end
+end
+
+function B.DoUndo()
+    local e = table.remove(B.Undo)
+    if not e then Notify('Không còn gì để undo', true) return end
+    if e.t == 'add' then
+        local p = Res(e.p)
+        if p.Parent then Drop(p) p:Destroy() end
+    elseif e.t == 'batch' then
+        for _, q in ipairs(e.ps) do
+            local p = Res(q)
+            if p.Parent then Drop(p) p:Destroy() end
+        end
+    elseif e.t == 'del' then
+        Select(Restore(e.d))
+    elseif e.t == 'set' then
+        local p = Res(e.p)
+        if p.Parent then
+            p[e.k] = e.v
+            if p == B.Sel then Sync() end
+        end
+    elseif e.t == 'multi' then
+        for _, x in ipairs(e.l) do
+            local p = Res(x.p)
+            if p.Parent then p.Size, p.CFrame = x.size, x.cf end
+        end
+        Sync()
+    elseif e.t == 'wdel' then
+        e.undone = true
+        local p = e.p
+        p.Parent = e.par
+        p.CFrame = e.cf
+        p.Anchored = e.a
+        p.CanCollide = e.c
+        p.AssemblyLinearVelocity = Vector3.zero
+        p.AssemblyAngularVelocity = Vector3.zero
+        Select(p)
+    elseif e.t == 'xf' then
+        local p = Res(e.p)
+        if p.Parent then
+            p.Size, p.CFrame = e.size, e.cf
+            if p == B.Sel then Sync() end
+        end
+    end
+end
+
+function B.Nudge(sign)
+    local p = B.Sel
+    if not (p and p.Parent) then Notify('Chọn 1 khối trước', true) return end
+    local v = AXES[B.NAxis] or Vector3.xAxis
+    if B.Edit == 'Position' then
+        Push({ t = 'set', p = p, k = 'CFrame', v = p.CFrame })
+        p.CFrame = p.CFrame + v * B.Move * sign
+    elseif B.Edit == 'Rotation' then
+        Push({ t = 'set', p = p, k = 'CFrame', v = p.CFrame })
+        p.CFrame = CFrame.new(p.Position) * CFrame.fromAxisAngle(v, math.rad(B.Rot * sign)) * p.CFrame.Rotation
+    else
+        local ns = p.Size + Vector3.new(math.abs(v.X), math.abs(v.Y), math.abs(v.Z)) * B.Move * sign
+        if ns.X < 0.05 or ns.Y < 0.05 or ns.Z < 0.05 then return end
+        Push({ t = 'xf', p = p, size = p.Size, cf = p.CFrame })
+        p.Size = ns
+    end
+    Sync()
+end
+
+-- ---------- raycast ----------
+local function ScreenRay()
+    local cam = workspace.CurrentCamera
+    if B.Touch then return cam:ScreenPointToRay(B.Touch.X, B.Touch.Y) end
+    local m = UserInputService:GetMouseLocation()
+    return cam:ViewportPointToRay(m.X, m.Y)
+end
+local function Cast(Include, list)
+    local r = ScreenRay()
+    local rp = RaycastParams.new()
+    rp.FilterType = Include and Enum.RaycastFilterType.Include or Enum.RaycastFilterType.Exclude
+    rp.FilterDescendantsInstances = list
+    return workspace:Raycast(r.Origin, r.Direction * 1000, rp)
+end
+
+function B.Copy()
+    local p = B.Sel
+    if not (p and p.Parent) then Notify('Chọn 1 khối trước', true) return end
+    B.Clip = Snapshot(p)
+    B.Clip.Ref = nil
+    Notify('Đã copy khối (Ctrl+V để dán)')
+end
+
+function B.Paste()
+    local c = B.Clip
+    if not c then Notify('Chưa copy khối nào', true) return end
+    local ch = Player.Character
+    local hit = Cast(false, ch and { ch } or {})
+    local cf
+    if hit then
+        local n, r, s = hit.Normal, c.CF, c.Size
+        local ext = math.abs(n:Dot(r.RightVector)) * s.X / 2
+            + math.abs(n:Dot(r.UpVector)) * s.Y / 2
+            + math.abs(n:Dot(r.LookVector)) * s.Z / 2
+        cf = CFrame.new(hit.Position + n * ext) * r.Rotation     -- dán vào chỗ con trỏ chỉ
+    else
+        cf = c.CF + Vector3.new(math.max(B.Move, c.Size.X), 0, 0)
+    end
+    local q = Add(c.Type, c.Size, cf, c)
+    Push({ t = 'add', p = q })
+    Select(q)
+end
+
+function B.Clone()
+    local p = B.Sel
+    if not (p and p.Parent) then Notify('Chọn 1 khối trước', true) return end
+    local s = Snapshot(p)
+    local q = Add(s.Type, s.Size, s.CF + Vector3.new(math.max(B.Move, s.Size.X), 0, 0), s)
+    Push({ t = 'add', p = q })
+    Select(q)
+end
+
+-- ---------- spawn khối ngay trước mặt ----------
+function B.Spawn(Type)
+    local Size = DEF[Type] or DEF.Part
+    local ch = Player.Character
+    local root = ch and ch:FindFirstChild('HumanoidRootPart')
+    local pos
+    if root then
+        local l = root.CFrame.LookVector
+        l = Vector3.new(l.X, 0, l.Z)
+        l = l.Magnitude > 0.01 and l.Unit or Vector3.new(0, 0, -1)
+        pos = root.Position + l * (4 + Size.Magnitude / 2)
+        pos = Vector3.new(pos.X, root.Position.Y - 3 + Size.Y / 2, pos.Z)
+    else
+        pos = (workspace.CurrentCamera.CFrame * CFrame.new(0, 0, -10)).Position
+    end
+    local p = Add(Type, Size, CFrame.new(pos), CurStyle())
+    Push({ t = 'add', p = p })
+    Select(p)
+end
+
+-- ---------- GUI build: cột phải (list/toggle + công cụ) + bảng thuộc tính bên trái cột ----------
+local PW = 190
+local C_PANEL = Color3.fromRGB(22, 22, 28)
+local C_BTN, C_ON = Color3.fromRGB(40, 40, 50), Color3.fromRGB(0, 110, 190)
+
+local Col = Instance.new('Frame')
+Col.AnchorPoint = Vector2.new(1, 0.5)
+Col.Position = UDim2.new(1, -8, 0.5, 0)
+Col.Size = UDim2.new(0, PW, 0, 0)
+Col.AutomaticSize = Enum.AutomaticSize.Y
+Col.BackgroundTransparency = 1
+Col.Parent = Gui
+do
+    local l = Instance.new('UIListLayout', Col)
+    l.Padding = UDim.new(0, 6)
+    l.SortOrder = Enum.SortOrder.LayoutOrder
+end
+
+local function MakePanel(parent, h, order)
+    local f = Instance.new('ScrollingFrame')
+    f.Size = UDim2.new(1, 0, 0, h)
+    f.LayoutOrder = order or 0
+    f.BackgroundColor3 = C_PANEL
+    f.BackgroundTransparency = 0.1
+    f.BorderSizePixel = 0
+    f.ScrollBarThickness = 3
+    f.AutomaticCanvasSize = Enum.AutomaticSize.Y
+    f.CanvasSize = UDim2.new()
+    f.Visible = false
+    f.Parent = parent
+    Instance.new('UICorner', f).CornerRadius = UDim.new(0, 8)
+    local l = Instance.new('UIListLayout', f)
+    l.Padding = UDim.new(0, 4)
+    l.SortOrder = Enum.SortOrder.LayoutOrder
+    local pd = Instance.new('UIPadding', f)
+    pd.PaddingTop = UDim.new(0, 6) pd.PaddingLeft = UDim.new(0, 6) pd.PaddingRight = UDim.new(0, 6) pd.PaddingBottom = UDim.new(0, 6)
+    return f
+end
+local TopList = MakePanel(Col, 200, 1)        -- chưa chọn khối: danh sách hình dạng
+local TopTog = MakePanel(Col, 150, 1)         -- đã chọn khối: Can Collide / Shadow / Breakable / Delete
+local ToolPage = MakePanel(Col, 260, 2)       -- công cụ (luôn hiện khi bật Building)
+local PropPage = MakePanel(Gui, 0)            -- thuộc tính (màu, độ trong, material) - bên trái cột
+PropPage.AnchorPoint = Vector2.new(1, 0.5)
+PropPage.Position = UDim2.new(1, -(PW + 14), 0.5, 0)
+PropPage.Size = UDim2.new(0, PW, 0.78, 0)
+
+local PN = 0
+local function Style(o, h)
+    PN += 1
+    o.LayoutOrder = PN
+    o.Size = UDim2.new(1, 0, 0, h or 28)
+    o.BackgroundColor3 = C_BTN
+    o.BorderSizePixel = 0
+    o.TextColor3 = Color3.new(1, 1, 1)
+    o.Font = Enum.Font.GothamMedium
+    o.TextSize = 13
+    Instance.new('UICorner', o).CornerRadius = UDim.new(0, 6)
+end
+local function PBtn(pg, text, cb, color)
+    local b = Instance.new('TextButton')
+    Style(b)
+    if color then b.BackgroundColor3 = color end
+    b.Text = text
+    b.Parent = pg
+    b.MouseButton1Click:Connect(cb)
+    return b
+end
+local function PLabel(pg, text)
+    local l = Instance.new('TextLabel')
+    PN += 1
+    l.LayoutOrder = PN
+    l.Size = UDim2.new(1, 0, 0, 18)
+    l.BackgroundTransparency = 1
+    l.TextColor3 = Color3.fromRGB(170, 170, 185)
+    l.Font = Enum.Font.GothamBold
+    l.TextSize = 12
+    l.Text = text
+    l.Parent = pg
+end
+local function PBox(pg, def, cb, parent)
+    local t = Instance.new('TextBox')
+    Style(t)
+    if parent then t.Size = UDim2.new(0.5, -2, 1, 0) end
+    t.ClearTextOnFocus = false
+    t.Text = def
+    t.Parent = parent or pg
+    t.FocusLost:Connect(function() cb(t.Text, t) end)
+    return t
+end
+local function PRow(pg, h)
+    local r = Instance.new('Frame')
+    PN += 1
+    r.LayoutOrder = PN
+    r.Size = UDim2.new(1, 0, 0, h or 28)
+    r.BackgroundTransparency = 1
+    r.Parent = pg
+    local l = Instance.new('UIListLayout', r)
+    l.FillDirection = Enum.FillDirection.Horizontal
+    l.Padding = UDim.new(0, 4)
+    return r
+end
+
+-- ===== nút Mode (bấm đổi vòng Move -> Size -> Rotate) + nút Axis (Local <-> Global) =====
+local MODES = { 'Move', 'Size', 'Rotate' }
+local ModeBtn, AxisBtn
+function B.SetMode(m)
+    B.Mode = m
+    if ModeBtn then ModeBtn.Text = 'Mode: ' .. m end
+    UpdateHandles()
+end
+function B.CycleMode()
+    local i = table.find(MODES, B.Mode) or 1
+    B.SetMode(MODES[i % #MODES + 1])
+end
+function B.SetGlobal(g)
+    B.Global = g and true or false
+    if AxisBtn then AxisBtn.Text = B.Global and 'Axis: Global' or 'Axis: Local' end
+    UpdateHandles()
+end
+
+-- ===== bảng trên (chưa chọn): danh sách hình dạng =====
+PLabel(TopList, 'PART  (Ctrl+click = chọn nhiều)')
+for _, t in ipairs(TYPES) do
+    PBtn(TopList, t, function() B.Spawn(t) end)
+end
+
+-- ===== bảng trên (đã chọn): toggle =====
+local Toggles = {}
+local function Tog(text, prop, inv)
+    local b = PBtn(TopTog, text, function()
+        local p = B.Sel
+        if p and p.Parent then SetProp(prop, not p[prop]) B.OnSel() end
+    end)
+    Toggles[#Toggles + 1] = { b = b, prop = prop, inv = inv }
+end
+Tog('Can Collide', 'CanCollide')
+Tog('Cast Shadow', 'CastShadow')
+Tog('Breakable', 'Anchored', true)
+PBtn(TopTog, 'Delete Part', function() B.DeleteSel() end, Color3.fromRGB(190, 60, 60))
+
+-- ===== bảng công cụ =====
+ModeBtn = PBtn(ToolPage, 'Mode: Move', function() B.CycleMode() end)
+AxisBtn = PBtn(ToolPage, 'Axis: Local', function() B.SetGlobal(not B.Global) end)
+do
+    local r = PRow(ToolPage)
+    PBox(ToolPage, tostring(B.Move), function(t, box)
+        local n = tonumber(t)
+        if n and n > 0 then B.Move = n else box.Text = tostring(B.Move) end
+    end, r)
+    PBox(ToolPage, tostring(B.Rot), function(t, box)
+        local n = tonumber(t)
+        if n and n > 0 then B.Rot = n else box.Text = tostring(B.Rot) end
+    end, r)
+end
+PBtn(ToolPage, 'Undo', function() B.DoUndo() end)
+PBtn(ToolPage, 'Clone', function() B.Clone() end)
+PBtn(ToolPage, 'Copy (Ctrl+C)', function() B.Copy() end)
+PBtn(ToolPage, 'Paste (Ctrl+V)', function() B.Paste() end)
+
+-- ===== bảng thuộc tính (trái): màu, độ trong, material, bảng màu =====
+local ColorBox, TransBox, SV, HueBar
+local MatBtns = {}
+local function ColText(c)
+    return math.floor(c.R * 255 + 0.5) .. ', ' .. math.floor(c.G * 255 + 0.5) .. ', ' .. math.floor(c.B * 255 + 0.5)
+end
+
+PLabel(PropPage, 'Color (R, G, B)')
+ColorBox = PBox(PropPage, ColText(B.Color), function(t)
+    local n = {}
+    for v in tostring(t):gmatch('%d+') do n[#n + 1] = math.clamp(tonumber(v), 0, 255) end
+    if #n >= 3 then B.SetColor(Color3.fromRGB(n[1], n[2], n[3])) else B.OnColor() end
+end)
+PLabel(PropPage, 'Transparency (0 - 1)')
+TransBox = PBox(PropPage, '0', function(t)
+    local n = tonumber(t)
+    if n then SetProp('Transparency', math.clamp(n, 0, 1)) end
+    B.OnSel()
+end)
+PLabel(PropPage, 'Material')
+do
+    local ml = Instance.new('ScrollingFrame')
+    PN += 1
+    ml.LayoutOrder = PN
+    ml.Size = UDim2.new(1, 0, 0, 120)
+    ml.BackgroundTransparency = 1
+    ml.BorderSizePixel = 0
+    ml.ScrollBarThickness = 3
+    ml.AutomaticCanvasSize = Enum.AutomaticSize.Y
+    ml.CanvasSize = UDim2.new()
+    ml.Parent = PropPage
+    local l = Instance.new('UIListLayout', ml)
+    l.Padding = UDim.new(0, 3)
+    for _, m in ipairs(MATS) do
+        local b = Instance.new('TextButton')
+        b.Size = UDim2.new(1, -6, 0, 24)
+        b.BackgroundColor3 = C_BTN
+        b.BorderSizePixel = 0
+        b.TextColor3 = Color3.new(1, 1, 1)
+        b.Font = Enum.Font.GothamMedium
+        b.TextSize = 12
+        b.Text = m
+        b.Parent = ml
+        Instance.new('UICorner', b).CornerRadius = UDim.new(0, 5)
+        b.MouseButton1Click:Connect(function()
+            B.Mat = m
+            SetProp('Material', MatOf(m))
+            B.OnSel()
+        end)
+        MatBtns[m] = b
+    end
+end
+
+PLabel(PropPage, 'Palette')
+local hue, sat, val = 0, 0, 0.65
+do
+    SV = Instance.new('Frame')
+    PN += 1
+    SV.LayoutOrder = PN
+    SV.Size = UDim2.new(1, 0, 0, 110)
+    SV.BackgroundColor3 = Color3.fromHSV(hue, 1, 1)
+    SV.BorderSizePixel = 0
+    SV.Active = true
+    SV.Parent = PropPage
+    local w = Instance.new('Frame')
+    w.Size = UDim2.fromScale(1, 1)
+    w.BackgroundColor3 = Color3.new(1, 1, 1)
+    w.BorderSizePixel = 0
+    w.Active = false
+    w.ZIndex = 2
+    w.Parent = SV
+    local g1 = Instance.new('UIGradient', w)
+    g1.Transparency = NumberSequence.new(0, 1)
+    local k = Instance.new('Frame')
+    k.Size = UDim2.fromScale(1, 1)
+    k.BackgroundColor3 = Color3.new(0, 0, 0)
+    k.BorderSizePixel = 0
+    k.Active = false
+    k.ZIndex = 3
+    k.Parent = SV
+    local g2 = Instance.new('UIGradient', k)
+    g2.Rotation = 90
+    g2.Transparency = NumberSequence.new(1, 0)
+
+    HueBar = Instance.new('Frame')
+    PN += 1
+    HueBar.LayoutOrder = PN
+    HueBar.Size = UDim2.new(1, 0, 0, 16)
+    HueBar.BorderSizePixel = 0
+    HueBar.Active = true
+    HueBar.BackgroundColor3 = Color3.new(1, 1, 1)
+    HueBar.Parent = PropPage
+    local g3 = Instance.new('UIGradient', HueBar)
+    local ks = {}
+    for i = 0, 6 do ks[#ks + 1] = ColorSequenceKeypoint.new(i / 6, Color3.fromHSV(i / 6 == 1 and 0.999 or i / 6, 1, 1)) end
+    g3.Color = ColorSequence.new(ks)
+
+    local drag
+    local function Pick()
+        local m = UserInputService:GetMouseLocation()
+        if drag == 'sv' then
+            local ap, as = SV.AbsolutePosition, SV.AbsoluteSize
+            sat = math.clamp((m.X - ap.X) / as.X, 0, 1)
+            val = 1 - math.clamp((m.Y - ap.Y) / as.Y, 0, 1)
+        elseif drag == 'hue' then
+            local ap, as = HueBar.AbsolutePosition, HueBar.AbsoluteSize
+            hue = math.clamp((m.X - ap.X) / as.X, 0, 0.999)
+            SV.BackgroundColor3 = Color3.fromHSV(hue, 1, 1)
+        else return end
+        B.SetColor(Color3.fromHSV(hue, sat, val))
+    end
+    SV.InputBegan:Connect(function(i)
+        if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then drag = 'sv' Pick() end
+    end)
+    HueBar.InputBegan:Connect(function(i)
+        if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then drag = 'hue' Pick() end
+    end)
+    Track(UserInputService.InputEnded:Connect(function(i)
+        if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then drag = nil end
+    end))
+    Track(RunService.RenderStepped:Connect(function() if drag then Pick() end end))
+    B.PaletteBusy = function() return drag ~= nil end
+end
+
+function B.OnColor()
+    ColorBox.Text = ColText(B.Color)
+    if not (B.PaletteBusy and B.PaletteBusy()) then
+        local h, s, v = B.Color:ToHSV()
+        if s > 0.001 then hue = h end
+        sat, val = s, v
+        SV.BackgroundColor3 = Color3.fromHSV(hue, 1, 1)
+    end
+end
+function B.RefreshPanel()
+    local has = B.Sel ~= nil and B.Sel.Parent ~= nil
+    TopList.Visible = B.On and not has
+    TopTog.Visible = B.On and has
+    PropPage.Visible = B.On and has
+    ToolPage.Visible = B.On
+    if has then
+        local p = B.Sel
+        B.Color = p.Color
+        B.OnColor()
+        TransBox.Text = tostring(math.floor(p.Transparency * 100 + 0.5) / 100)
+        for n, b in pairs(MatBtns) do b.BackgroundColor3 = (p.Material.Name == n) and C_ON or C_BTN end
+        for _, t in ipairs(Toggles) do
+            local on = p[t.prop]
+            if t.inv then on = not on end
+            t.b.BackgroundColor3 = on and Color3.fromRGB(40, 130, 70) or C_BTN
+        end
+    end
+end
+B.OnSel = B.RefreshPanel
+B.SetMode(B.Mode)
+
+-- ---------- file build + xem trước 3D ----------
+local Ghost
+local PBox, PBC, PS0 = nil, Vector3.zero, nil
+local PH = Instance.new('Handles')              -- mũi tên di chuyển bản thiết kế
+PH.Style = Enum.HandlesStyle.Movement
+PH.Color3 = Color3.fromRGB(0, 255, 120)
+PH.Parent = Gui
+local PA = Instance.new('ArcHandles')           -- vòng xoay quanh trục Y
+PA.Axes = Axes.new(Enum.Axis.Y)
+PA.Color3 = Color3.fromRGB(255, 220, 0)
+PA.Parent = Gui
+local function ApplyPre()
+    if Ghost and B.PrePivot then
+        Ghost:PivotTo(B.PrePivot)
+        if PBox then PBox.CFrame = B.PrePivot * CFrame.new(PBC) end
+    end
+end
+for _, h in ipairs({ PH, PA }) do
+    h.MouseEnter:Connect(function() HOver[h] = true B.Over = true end)
+    h.MouseLeave:Connect(function() HOver[h] = nil B.Over = next(HOver) ~= nil end)
+    h.MouseButton1Down:Connect(function() PS0 = B.PrePivot B.Over = true end)
+end
+PH.MouseDrag:Connect(function(face, dist)
+    if not PS0 then return end
+    B.PrePivot = PS0 * CFrame.new(Vector3.FromNormalId(face) * Snap(dist, B.Move))
+    ApplyPre()
+end)
+PA.MouseDrag:Connect(function(axis, angle)
+    if not PS0 then return end
+    B.PrePivot = PS0 * CFrame.Angles(0, math.rad(Snap(math.deg(angle), B.Rot)), 0)
+    ApplyPre()
+end)
+local function ClearPreview()
+    PH.Adornee, PA.Adornee, PBox, PS0 = nil, nil, nil, nil
+    B.Pre, B.PrePivot = nil, nil
+    if Ghost then Ghost:Destroy() Ghost = nil end
+    if VModel then VModel:Destroy() VModel = nil end
+    VP.Visible = false
+    UpdateBlock()
+
+end
+
+local function Serialize()
+    if #B.List == 0 then return nil end
+    local minY, sx, sz, n = math.huge, 0, 0, 0
+    for _, p in ipairs(B.List) do
+        local cf, s = p.CFrame, p.Size
+        local ey = math.abs(cf.RightVector.Y) * s.X / 2 + math.abs(cf.UpVector.Y) * s.Y / 2 + math.abs(cf.LookVector.Y) * s.Z / 2
+        minY = math.min(minY, cf.Y - ey)
+        sx += cf.X sz += cf.Z n += 1
+    end
+    local Inv = CFrame.new(sx / n, minY, sz / n):Inverse()
+    local out = {}
+    for _, p in ipairs(B.List) do
+        local c = p.Color
+        out[#out + 1] = {
+            Type = TypeOf(p), Size = { p.Size.X, p.Size.Y, p.Size.Z },
+            CF = { (Inv * p.CFrame):GetComponents() },
+            Color = { math.floor(c.R * 255 + 0.5), math.floor(c.G * 255 + 0.5), math.floor(c.B * 255 + 0.5) },
+            Mat = p.Material.Name, Collide = p.CanCollide, Shadow = p.CastShadow, Anchored = p.Anchored,
+        }
+    end
+    return out
+end
+
+local function LoadBuild(N)
+    local path = DIR .. '/' .. N .. '.json'
+    if not isfile(path) then return nil end
+    local ok, d = pcall(function() return HttpService:JSONDecode(readfile(path)) end)
+    if ok and type(d) == 'table' and type(d.Parts) == 'table' then return d.Parts end
+end
+
+local function ListBuilds()
+    local L = {}
+    for _, F in ipairs(listfiles(DIR)) do
+        local N = F:match('([^/\\]+)%.json$')
+        if N then L[#L + 1] = N end
+    end
+    table.sort(L, function(a, b) return a:lower() < b:lower() end)
+    return L
+end
+
+local function StartPreview(data)
+    ClearPreview()
+    local m = Instance.new('Model')
+    m.Name = 'BBH_Ghost'
+    local root = Instance.new('Part')
+    root.Name = 'Root'
+    root.Size = Vector3.new(0.2, 0.2, 0.2)
+    root.Transparency = 1
+    root.Anchored = true
+    root.CanCollide = false
+    root.CanQuery = false
+    root.Parent = m
+    m.PrimaryPart = root
+
+    VModel = Instance.new('Model')
+    VModel.Parent = VP
+    local sum, N = Vector3.zero, #data
+    for _, e in ipairs(data) do
+        local col, mat = Color3.fromRGB(unpack(e.Color)), MatOf(e.Mat)
+        local size, cf = Vector3.new(unpack(e.Size)), CFrame.new(unpack(e.CF))
+        sum += cf.Position
+        local g = Make(e.Type)       -- bản mờ trong thế giới
+        g.Size, g.CFrame, g.Color, g.Material = size, cf, col, mat
+        g.Anchored, g.CanCollide, g.CanQuery, g.CanTouch, g.Transparency = true, false, false, false, 0.5
+        g.Parent = m
+        local v = Make(e.Type)       -- bản trong khung 3D
+        v.Size, v.CFrame, v.Color, v.Material, v.Anchored = size, cf, col, mat, true
+        v.Parent = VModel
+    end
+    VCenter = sum / math.max(N, 1)
+    VRad = 1
+    for _, e in ipairs(data) do
+        local d = (CFrame.new(unpack(e.CF)).Position - VCenter).Magnitude + Vector3.new(unpack(e.Size)).Magnitude / 2
+        VRad = math.max(VRad, d)
+    end
+    -- khung bao + vị trí đặt ngay trước mặt
+    local mn, mx = Vector3.one * math.huge, Vector3.one * -math.huge
+    for _, e in ipairs(data) do
+        local c, s = Vector3.new(e.CF[1], e.CF[2], e.CF[3]), Vector3.new(unpack(e.Size)) / 2
+        mn = Vector3.new(math.min(mn.X, c.X - s.X), math.min(mn.Y, c.Y - s.Y), math.min(mn.Z, c.Z - s.Z))
+        mx = Vector3.new(math.max(mx.X, c.X + s.X), math.max(mx.Y, c.Y + s.Y), math.max(mx.Z, c.Z + s.Z))
+    end
+    PBC = (mn + mx) / 2
+    PBox = Instance.new('Part')
+    PBox.Name = 'Box'
+    PBox.Size = (mx - mn) + Vector3.new(0.2, 0.2, 0.2)
+    PBox.Transparency = 1
+    PBox.Anchored, PBox.CanCollide, PBox.CanQuery, PBox.CanTouch = true, false, false, false
+    PBox.Parent = m
+    local ch = Player.Character
+    local hrp = ch and ch:FindFirstChild('HumanoidRootPart')
+    if hrp then
+        local l = hrp.CFrame.LookVector
+        l = Vector3.new(l.X, 0, l.Z)
+        l = l.Magnitude > 0.01 and l.Unit or Vector3.new(0, 0, -1)
+        local pos = hrp.Position + l * (6 + VRad) - Vector3.new(0, 3, 0)
+        B.PrePivot = CFrame.lookAt(pos, pos + l)
+    else
+        B.PrePivot = CFrame.new((workspace.CurrentCamera.CFrame * CFrame.new(0, 0, -20)).Position)
+    end
+    m.Parent = workspace
+    local hl = Instance.new('Highlight')
+    hl.FillTransparency = 1
+    hl.OutlineColor = Color3.fromRGB(0, 255, 120)
+    hl.Parent = m
+    Ghost = m
+    B.Pre = data
+    ApplyPre()
+    PH.Adornee, PA.Adornee = PBox, PBox
+    VP.Visible = true
+    UpdateBlock()
+
+end
+
+function B.PlacePreview()
+    if not (B.Pre and B.PrePivot) then return end
+    local made = {}
+    for _, e in ipairs(B.Pre) do
+        made[#made + 1] = Add(e.Type, Vector3.new(unpack(e.Size)), B.PrePivot * CFrame.new(unpack(e.CF)), {
+            Color = Color3.fromRGB(unpack(e.Color)), Mat = e.Mat, Collide = e.Collide,
+            Shadow = e.Shadow, Anchored = e.Anchored })
+    end
+    Push({ t = 'batch', ps = made })
+    ClearPreview()                                   -- THÊM: đặt xong là tắt preview
+    Notify('Đã đặt ' .. #made .. ' khối')
+end
+
+-- ---------- input ----------
+Track(UserInputService.InputBegan:Connect(function(Input, Proc)
+    if Proc then return end
+    local ut = Input.UserInputType          -- THÊM LẠI
+    if ut == Enum.UserInputType.Keyboard then
+        if Input.KeyCode == Enum.KeyCode.R and B.Pre and B.PrePivot then B.PrePivot = B.PrePivot * CFrame.Angles(0, math.rad(B.Rot), 0) ApplyPre() end
+        local ctrl = UserInputService:IsKeyDown(Enum.KeyCode.LeftControl) or UserInputService:IsKeyDown(Enum.KeyCode.RightControl)
+        if ctrl and B.On then
+            if Input.KeyCode == Enum.KeyCode.C then B.Copy()
+            elseif Input.KeyCode == Enum.KeyCode.V then B.Paste()
+            elseif Input.KeyCode == Enum.KeyCode.Z then B.DoUndo() end
+        elseif B.On and Input.KeyCode == Enum.KeyCode.Delete and B.Sel then
+            B.DeleteSel()
+        end
+        return
+    end
+    if not (B.On or B.Pre) then return end
+    if ut == Enum.UserInputType.Touch then
+        B.Touch = Vector2.new(Input.Position.X, Input.Position.Y)
+    elseif ut ~= Enum.UserInputType.MouseButton1 then
+        return
+    end
+    if B.Pre then return end                         -- preview: chỉ kéo bằng mũi tên, đặt bằng nút
+
+    if B.Over then return end                       -- đang bấm tay nắm
+    local ch = Player.Character
+    local hit = Cast(false, ch and { ch } or {})
+    local p = hit and hit.Instance
+    local ctrl = UserInputService:IsKeyDown(Enum.KeyCode.LeftControl) or UserInputService:IsKeyDown(Enum.KeyCode.RightControl)
+    if p and p:IsA('BasePart') and not p:IsA('Terrain') then
+        if ctrl then ToggleSel(p) else Select(p) end
+    elseif not ctrl then
+        Select(nil)
+    end
+end))
+
+Track(UserInputService.InputChanged:Connect(function(Input)
+    if B.Touch and Input.UserInputType == Enum.UserInputType.Touch then
+        B.Touch = Vector2.new(Input.Position.X, Input.Position.Y)
+    end
+end))
+
+Track(UserInputService.InputEnded:Connect(function(Input)
+    local ut = Input.UserInputType
+    if ut == Enum.UserInputType.Touch then B.Touch = nil
+    elseif ut ~= Enum.UserInputType.MouseButton1 then return end
+   
+    local r = RS0
+    RS0 = nil
+    if r then
+        local l = {}
+        if r.p.Parent and (r.p.Size ~= r.Size or r.p.CFrame ~= r.CF) then l[#l + 1] = { p = r.p, size = r.Size, cf = r.CF } end
+        for _, o in ipairs(r.Others) do
+            if o.p.Parent and o.p.CFrame ~= o.CF then l[#l + 1] = { p = o.p, size = o.Size, cf = o.CF } end
+        end
+        if #l > 0 then Push({ t = 'multi', l = l }) end
+    end
+
+    local D = B.Drag
+    B.Drag = nil
+    if D and D.p.Parent and D.p.CFrame ~= D.cf then
+        Push({ t = 'set', p = D.p, k = 'CFrame', v = D.cf })
+        Sync()
+    end
+end))
+    if B.Global and B.Mode ~= 'Size' and B.Sel and B.Sel.Parent then SyncProxy() end
+Track(RunService.RenderStepped:Connect(function(dt)
+    local D = B.Drag
+    if D then
+        if not D.p.Parent then
+            B.Drag = nil
+        elseif D.mode == 'move' then
+            local r = ScreenRay()
+            local d = r.Direction:Dot(D.n)
+            if math.abs(d) > 1e-3 then
+                local t = (D.P0 - r.Origin):Dot(D.n) / d
+                if t > 0 then
+                    local h = r.Origin + r.Direction * t - D.off
+                    local st = B.Move
+                    local pos = Vector3.new(
+                        D.n.X == 0 and Snap(h.X, st) or D.P0.X,
+                        D.n.Y == 0 and Snap(h.Y, st) or D.P0.Y,
+                        D.n.Z == 0 and Snap(h.Z, st) or D.P0.Z)
+                    D.p.CFrame = CFrame.new(pos) * D.cf.Rotation
+                end
+            end
+        else
+            local x = B.Touch and B.Touch.X or UserInputService:GetMouseLocation().X
+            local deg = Snap((x - D.x0) * 0.5, B.Rot)
+            D.p.CFrame = CFrame.new(D.cf.Position) * CFrame.fromAxisAngle(AXES[B.Axis] or Vector3.yAxis, math.rad(deg)) * D.cf.Rotation
+        end
+    end
+
+    if B.Pre and Ghost then
+        VAng += dt * 0.6
+        local dist = VRad * 2.2 + 3
+        VCam.CFrame = CFrame.lookAt(VCenter + Vector3.new(math.cos(VAng) * dist, VRad * 0.7, math.sin(VAng) * dist), VCenter)
+    end
+end))
+
+function B.Cleanup()
+    B.On = false
+    B.Drag = nil
+    ClearPreview()
+    pcall(function() Gui:Destroy() end)
+    pcall(function() Folder:Destroy() end)
+end
+
+-- ===================== UI =====================
+function B.UI(Tab)
+    Library:SetConfigScope(false)
+
+    -- ---------- trái: công cụ ----------
+    local G1 = Tab:CreateGroup('Build tools', 'Left', false)
+    local S1 = G1:CreateSection('Tool')
+    -- S1:CreateToggle('Building tool', false, BLUE, 0.25, function(v)
+    --     B.On = v
+    --     if not v then B.Drag = nil end
+    -- UpdateBlock()
+
+    -- end, { Tooltip = 'build mode on keybind block)' })
+
+    -- local ToolDrop = S1:CreateDropdown('Build tool', { 'Place', 'Move', 'Rotate', 'Delete' }, 'Place', 0.25, function(v) B.Tool = v end)
+    -- S1:CreateButton('Tool: Move', function() ToolDrop:Set('Move') end)
+    -- S1:CreateButton('Tool: Rotate', function() ToolDrop:Set('Rotate') end)
+    -- S1:CreateDropdown('Part type', TYPES, 'Part', 0.25, function(v) B.Type = v end)
+    -- S1:CreateDropdown('Move plane', { 'X-Z (floor)', 'X-Y', 'Z-Y' }, 'X-Z (floor)', 0.25, function(v) B.Plane = v end)
+    -- S1:CreateDropdown('Rotate axis', { 'Y', 'X', 'Z' }, 'Y', 0.25, function(v) B.Axis = v end)
+    -- S1:CreateSlider('Move step (studs)', 1, 20, 1, BLUE, function(v) B.Move = v end)
+    -- S1:CreateSlider('Rotate step (degrees)', 1, 90, 45, BLUE, function(v) B.Rot = v end)
+
+    S1:CreateToggle('Building tool', false, BLUE, 0.25, function(v)
+        B.On = v
+        if not v then B.Drag = nil end
+        if B.RefreshPanel then B.RefreshPanel() end
+        UpdateBlock()
+        UpdateHandles()
+    end, { Tooltip = 'Bật để hiện GUI Build bên trái màn hình' })
+
+    S1:CreateButton('Mode: Move / Size / Rotate (đổi)', function() B.CycleMode() end)
+    S1:CreateButton('Axis: Local / Global (đổi)', function() B.SetGlobal(not B.Global) end)
+    
+    S1:CreateSlider('Move step (studs)', 1, 20, 1, BLUE, function(v) B.Move = v end)
+    S1:CreateSlider('Rotate step (degrees)', 1, 90, 45, BLUE, function(v) B.Rot = v end)
+    S1:CreateToggle('Resize both sides', false, BLUE, 0.25, function(v) B.ResizeBoth = v end,
+        { Tooltip = 'Kéo tay nắm giãn cả 2 phía (giữ nguyên tâm)' })
+
+
+    -- ---------- trái: file build ----------
+    local G3 = Tab:CreateGroup('Build files (3D preview)', 'Left', false)
+    local S5 = G3:CreateSection('Save / Load')
+    local BuildName, SelB = '', ''
+    S5:CreateTextbox('Build name', 'Name', function(v) BuildName = v end)
+    local BuildDrop
+    local function RefreshBuilds()
+        task.spawn(function()
+            BuildDrop:UpdateDropdown(ListBuilds())
+            BuildDrop:Reset()
+            SelB = ''
+        end)
+    end
+    S5:CreateButton('Save build', function()
+        local N = tostring(BuildName):gsub('[^%w%-%_ ]', '')
+        if N == '' or N == 'Name' then Notify('Nhập tên build trước', true) return end
+        local data = Serialize()
+        if not data then Notify('Chưa có khối nào để lưu', true) return end
+        writefile(DIR .. '/' .. N .. '.json', HttpService:JSONEncode({ Version = 1, Parts = data }))
+        Notify('Đã lưu build: ' .. N .. ' (' .. #data .. ' khối)')
+        RefreshBuilds()
+    end)
+
+    S5:CreateButton('Overwrite selected build', function()
+        if SelB == '' then Notify('Chọn 1 build trong danh sách trước', true) return end
+        if #B.List == 0 then Notify('Chưa có khối nào để lưu', true) return end
+        local T = SelB
+        Library:CreatePrompt('TwoButton', 'Overwrite build', 'Overwrite "' .. T .. '" with your current build?', {
+            'No', function() end,
+            'Yes', function()
+                local data = Serialize()
+                if not data then return end
+                writefile(DIR .. '/' .. T .. '.json', HttpService:JSONEncode({ Version = 1, Parts = data }))
+                Notify('Đã ghi đè build: ' .. T .. ' (' .. #data .. ' khối)')
+            end
+        })
+    end)
+
+    BuildDrop = S5:CreateDropdown('Builds', ListBuilds(), nil, 0.25, function(v) SelB = v end)
+    S5:CreateButton('Preview build (3D)', function()
+        if SelB == '' then Notify('Chọn 1 build trong danh sách trước', true) return end
+        local d = LoadBuild(SelB)
+        if not d or #d == 0 then Notify('File build lỗi hoặc không tồn tại', true) return end
+        StartPreview(d)
+        Notify('Kéo mũi tên để chỉnh vị trí, R xoay, rồi bấm Place build here')
+    end)
+    S5:CreateButton('Place build here', function() B.PlacePreview() end)
+    S5:CreateButton('Cancel preview', ClearPreview)
+    S5:CreateButton('Delete build file', function()
+        if SelB == '' then Notify('Chọn 1 build trước', true) return end
+        local T = SelB
+        Library:CreatePrompt('TwoButton', 'Delete build', 'Delete "' .. T .. '"?', {
+            'No', function() end,
+            'Yes', function() pcall(delfile, DIR .. '/' .. T .. '.json') RefreshBuilds() end
+        })
+    end)
+    S5:CreateButton('Refresh builds', RefreshBuilds)
+
+    -- ---------- phải: khối đang chọn ----------
+    local G2 = Tab:CreateGroup('Selected part', 'Right', false)
+    local S2 = G2:CreateSection('Edit')
+    S2:CreateDropdown('Edit values', { 'Position', 'Rotation', 'Size' }, 'Position', 0.25, function(v)
+        B.Edit = v
+        Sync()
+    end)
+    for i, ax in ipairs({ 'X', 'Y', 'Z' }) do
+        B.Boxes[i] = S2:CreateTextbox('Value ' .. ax, '0', function(t) ApplyBox(i, t) end)
+    end
+
+    local S3 = G2:CreateSection('Look')
+    S3:CreateColorpicker('Part color', B.Color, 0.25, function(c)
+        B.Color = c
+        B.SetColor(c)
+    end, { true })
+    S3:CreateDropdown('Material', MATS, 'Plastic', 0.25, function(v)
+        B.Mat = v
+        SetProp('Material', MatOf(v))
+    end)
+    S3:CreateToggle('Can collide', true, BLUE, 0.25, function(v)
+        B.Collide = v
+        SetProp('CanCollide', v)
+    end)
+    S3:CreateToggle('Cast shadow', true, BLUE, 0.25, function(v)
+        B.Shadow = v
+        SetProp('CastShadow', v)
+    end)
+    S3:CreateToggle('Breakable (unanchored)', false, BLUE, 0.25, function(v)
+        B.Anchored = not v
+        SetProp('Anchored', not v)
+    end, { Tooltip = 'Bật = khối không neo, rơi theo vật lý' })
+
+    local S4 = G2:CreateSection('Actions')
+    S4:CreateButton('Undo', B.DoUndo)
+    S4:CreateButton('Clone', B.Clone)
+    S4:CreateButton('Copy (Ctrl+C)', B.Copy)
+    S4:CreateButton('Paste (Ctrl+V)', B.Paste)
+    S4:CreateButton('Delete part (explode)', function()
+        B.DeleteSel()
+    end)
+    S4:CreateButton('Clear all parts', function()
+        Library:CreatePrompt('TwoButton', 'Clear all', 'Delete every part you built?', {
+            'No', function() end,
+            'Yes', function()
+                for i = #B.List, 1, -1 do B.List[i]:Destroy() end
+                table.clear(B.List)
+                B.Undo = {}
+                Select(nil)
+            end
+        })
+    end)
+    local S6 = G2:CreateSection('Nudge (theo ô Edit values)')
+    S6:CreateDropdown('Nudge axis', { 'X', 'Y', 'Z' }, 'X', 0.25, function(v) B.NAxis = v end)
+    S6:CreateButton('+ step', function() B.Nudge(1) end)
+    S6:CreateButton('- step', function() B.Nudge(-1) end)
+
+    Library:SetConfigScope(true)
+end
+end)()
+
+
+-- ===================== ANTI LAG + ANTI FLING =====================
+;(function()
+local M = {}
+env.BBHMisc = M
+
+-- ---------- ANTI LAG (khôi phục được khi tắt) ----------
+--local Lag = { On = false, Gen = 0, Orig = setmetatable({}, { __mode = 'k' }), Conn = nil, Saved = nil }
+local Lag = { On = false, Gen = 0, Orig = {}, Conn = nil, Saved = nil }
+local Terrain = workspace:FindFirstChildOfClass('Terrain')
+
+local function IsChar(d)                    -- bỏ qua nhân vật (mặt, phụ kiện...)
+    local p = d.Parent
+    if not p then return false end
+    if p:FindFirstChildOfClass('Humanoid') then return true end
+    local pp = p.Parent
+    return pp ~= nil and pp ~= workspace and pp:FindFirstChildOfClass('Humanoid') ~= nil
+end
+
+local function IsFx(d)
+    return d:IsA('ParticleEmitter') or d:IsA('Trail') or d:IsA('Beam')
+        or d:IsA('Smoke') or d:IsA('Fire') or d:IsA('Sparkles')
+end
+
+local function Lite(d)
+    if Lag.Orig[d] or d:IsA('Terrain') then return end
+    if d:IsA('BasePart') then
+        if IsChar(d) then return end
+        Lag.Orig[d] = { d.Material, d.CastShadow, d.Reflectance }
+        d.Material = Enum.Material.Plastic
+        d.CastShadow = false
+        d.Reflectance = 0
+    elseif d:IsA('Decal') then              -- gồm cả Texture
+        if IsChar(d) then return end
+        Lag.Orig[d] = { d.Transparency }
+        d.Transparency = 1
+    elseif IsFx(d) then
+        Lag.Orig[d] = { d.Enabled }
+        d.Enabled = false
+    end
+end
+
+local function Unlite(d, v)
+    if not d.Parent then return end
+    if d:IsA('BasePart') then
+        d.Material, d.CastShadow, d.Reflectance = v[1], v[2], v[3]
+    elseif d:IsA('Decal') then
+        d.Transparency = v[1]
+    else
+        d.Enabled = v[1]
+    end
+end
+
+function M.Lag(On)
+    if On == Lag.On then return end
+    Lag.On = On
+    Lag.Gen += 1
+    local Gen = Lag.Gen
+
+    if On then
+        local S = { Shadows = Lighting.GlobalShadows, Post = {} }
+        pcall(function() S.Quality = settings().Rendering.QualityLevel end)
+        if Terrain then
+            S.Wave, S.Speed, S.Refl = Terrain.WaterWaveSize, Terrain.WaterWaveSpeed, Terrain.WaterReflectance
+        end
+        for _, e in ipairs(Lighting:GetDescendants()) do
+            if e:IsA('PostEffect') then
+                S.Post[#S.Post + 1] = { e, e.Enabled }
+                e.Enabled = false
+            end
+        end
+        Lag.Saved = S
+        Lighting.GlobalShadows = false
+        if Terrain then
+            Terrain.WaterWaveSize, Terrain.WaterWaveSpeed, Terrain.WaterReflectance = 0, 0, 0
+        end
+        pcall(function() settings().Rendering.QualityLevel = Enum.QualityLevel.Level01 end)
+
+        Lag.Conn = workspace.DescendantAdded:Connect(function(d)
+            task.defer(function()
+                if Lag.On and Lag.Gen == Gen and d.Parent then Lite(d) end
+            end)
+        end)
+        task.spawn(function()               -- quét map theo đợt cho đỡ giật
+            for i, d in ipairs(workspace:GetDescendants()) do
+                if Lag.Gen ~= Gen then return end
+                Lite(d)
+                if i % 2500 == 0 then task.wait() end
+            end
+        end)
+    else
+        if Lag.Conn then Lag.Conn:Disconnect() Lag.Conn = nil end
+        local S, Old = Lag.Saved, Lag.Orig
+        --Lag.Saved, Lag.Orig = nil, setmetatable({}, { __mode = 'k' })
+        Lag.Saved, Lag.Orig = nil, {}
+        if S then
+            Lighting.GlobalShadows = S.Shadows
+            if Terrain and S.Wave then
+                Terrain.WaterWaveSize, Terrain.WaterWaveSpeed, Terrain.WaterReflectance = S.Wave, S.Speed, S.Refl
+            end
+            if S.Quality then pcall(function() settings().Rendering.QualityLevel = S.Quality end) end
+            for _, E in ipairs(S.Post) do
+                if E[1].Parent then E[1].Enabled = E[2] end
+            end
+        end
+        -- task.spawn(function()
+        --     local n = 0
+        --     for d, v in pairs(Old) do
+        --         pcall(Unlite, d, v)
+        --         n += 1
+        --         if n % 2500 == 0 then task.wait() end
+        --     end
+        -- end)
+        task.spawn(function()
+            local List = {}
+            for d, v in pairs(Old) do List[#List + 1] = { d, v } end
+            Old = nil
+            for i, E in ipairs(List) do
+                pcall(Unlite, E[1], E[2])
+                if i % 2500 == 0 then task.wait() end
+            end
+        end)
+    
+    end
+end
+
+
+
+
+
+
+
+
+
+
+
+
+
+--=================stopppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppp
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+-- ---------- ANTI FLING ----------
+-- tắt va chạm của người khác với bạn (fling dựa vào va chạm)
+local Fl = { On = false, Parts = {}, Changed = setmetatable({}, { __mode = 'k' }), Timer = 1, Conn = nil }
+
+function M.Fling(On)
+    if On == Fl.On then return end
+    Fl.On = On
+    if On then
+        Fl.Timer = 1
+        Fl.Conn = RunService.Stepped:Connect(function(_, dt)
+            Fl.Timer += dt
+            if Fl.Timer >= 0.5 then          -- quét lại danh sách part 2 lần/giây
+                Fl.Timer = 0
+                table.clear(Fl.Parts)
+                for _, p in ipairs(Players:GetPlayers()) do
+                    if p ~= Player and p.Character then
+                        for _, d in ipairs(p.Character:GetDescendants()) do
+                            if d:IsA('BasePart') then Fl.Parts[#Fl.Parts + 1] = d end
+                        end
+                    end
+                end
+            end
+            for _, d in ipairs(Fl.Parts) do
+                if d.Parent and d.CanCollide then
+                    Fl.Changed[d] = true
+                    d.CanCollide = false
+                end
+            end
+        end)
+    else
+        if Fl.Conn then Fl.Conn:Disconnect() Fl.Conn = nil end
+        for d in pairs(Fl.Changed) do
+            if d.Parent then d.CanCollide = true end
+        end
+        table.clear(Fl.Changed)
+        table.clear(Fl.Parts)
+    end
+end
+
+function M.Cleanup()
+    pcall(M.Lag, false)
+    pcall(M.Fling, false)
+end
+end)()
 
 
 -- ===================== DỌN KHI UNLOAD =====================
@@ -3125,6 +4660,8 @@ env.MyHubGeneralCleanup = function()
     Xray.Disable()
     StopEmote()
     Aim.Cleanup()
+    if env.BBHMisc and env.BBHMisc.Cleanup then pcall(env.BBHMisc.Cleanup) end
+    if env.BBHBuild and env.BBHBuild.Cleanup then pcall(env.BBHBuild.Cleanup) end    
     AnimSpeedOn = false
     ResetAnimations()
 
@@ -3336,6 +4873,13 @@ local function BuildLocalTab(Tab)
         end
     end)
 
+
+    CharSec:CreateToggle('Anti fling', false, BLUE, 0.25, function(v)
+        env.BBHMisc.Fling(v)
+    end, { Tooltip = 'Tắt va chạm của người khác với bạn để không bị fling bay' })
+
+
+
     -- respawn: dọn trạng thái cũ, lấy lại mặc định
     Track(Player.CharacterAdded:Connect(function()
         table.clear(NoclipSaved)
@@ -3356,12 +4900,40 @@ local function BuildVisualTab(Tab)
     local PlayersGroup = Tab:CreateGroup('Players', 'Left', false)
     local EspSec = PlayersGroup:CreateSection('ESP')
 
+    -- EspSec:CreateToggleColor('ESP players', false, EspColor, 0.25, function(v)
+    --     EspOn = v                      -- viền/tên do vòng lặp tự bật/tắt
+    -- end, function(c)
+    --     EspColor = c
+    --     for _, h in pairs(EspObjs) do StyleEsp(h) end
+    -- end)
+
     EspSec:CreateToggleColor('ESP players', false, EspColor, 0.25, function(v)
-        EspOn = v                      -- viền/tên do vòng lặp tự bật/tắt
+        EspOn = v
+        if v then
+            pcall(function()
+                Library:CreateNotification('ESP', 'Đang ESP ' .. math.max(#Players:GetPlayers() - 1, 0) .. ' người chơi', 3)
+            end)
+        end
     end, function(c)
-        EspColor = c
+        EspColor = c                    -- màu chữ + tracer
+    end)
+
+    EspSec:CreateColorpicker('ESP outline color', EspOutline, 0.25, function(c)
+        EspOutline = c
         for _, h in pairs(EspObjs) do StyleEsp(h) end
     end)
+
+    EspSec:CreateColorpicker('ESP fill color', EspFill, 0.25, function(c)
+        EspFill = c
+        for _, h in pairs(EspObjs) do StyleEsp(h) end
+    end)
+
+    EspSec:CreateSlider('ESP fill transparency', 0, 100, 60, BLUE, function(v)
+        EspFillAlpha = v / 100
+        for _, h in pairs(EspObjs) do StyleEsp(h) end
+    end, { Tooltip = '0 = phần trong đặc, 100 = chỉ còn viền' })
+
+
 
     EspSec:CreateSlider('ESP max distance', 50, ESP_DIST_CAP, ESP_DIST_CAP, BLUE, function(v)
         EspMaxDist = v
@@ -3499,7 +5071,9 @@ local function BuildVisualTab(Tab)
 --         FbColor = c
 --     end)
 -- end
-
+    WorldSec:CreateToggle('Anti lag', false, BLUE, 0.25, function(v)
+        env.BBHMisc.Lag(v)
+    end, { Tooltip = 'Giảm lag: vật liệu Plastic, tắt bóng đổ, hiệu ứng, decal, hạt. Tắt toggle là trả lại như cũ' })
 
 --     local CamSec = WorldGroup:CreateSection('Camera')
 
@@ -3567,6 +5141,15 @@ if not IsDoors then
         Vector2.new(0, 0), Vector2.new(0, 0)
     )
     BuildAnimationTab(AnimTab)
+
+
+
+    local BuildTab = Window:CreateTab(
+        'building', false, 'rbxassetid://126720711478092',      -- đổi icon nếu muốn
+        Vector2.new(0, 0), Vector2.new(0, 0)
+    )
+    env.BBHBuild.UI(BuildTab)
+
 
 end
 -- ===================== HẾT LOCAL + VISUAL =====================
@@ -4247,6 +5830,16 @@ local UIControlGroup = LibraryFunctions:CreateGroup('UI Control', 'Left', false,
 
 
 local UISection = UIControlGroup:CreateSection('UI Settings')
+
+
+UISection:CreateKeybind("Minimize / Restore UI", "E", function()
+    Library:ToggleUI()
+end, {
+    Tooltip = "hide / show UI",
+    Keybind = true
+})
+
+
 UISection:CreateButton('un load', function()
     Cleanup()
     Library:DestroyUI()
@@ -4286,12 +5879,12 @@ end)
 Library:IgnoreConfig('Auto Execute')
 -- ===== HẾT AUTO EXECUTE =====
 
-UISection:CreateKeybind("Minimize / Restore UI", "E", function()
-    Library:ToggleUI()
-end, {
-    Tooltip = "Ẩn / hiện giao diện",
-    Keybind = true
-})
+-- UISection:CreateKeybind("Minimize / Restore UI", "E", function()
+--     Library:ToggleUI()
+-- end, {
+--     Tooltip = "Ẩn / hiện giao diện",
+--     Keybind = true
+-- })
 
 UISection:CreateToggle("Show Keybind Panel", false, Color3.fromRGB(0, 125, 255), 0.25, function(Value)
     Library:ShowKeybindPanel(Value)
